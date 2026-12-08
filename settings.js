@@ -14,7 +14,7 @@ const I = {
 const BAD = ['none', 'broken', 'node'];
 let S = null, mode = new URLSearchParams(location.search).get('mode') === 'first' ? 'first' : 'settings', step = 1;
 
-// the tray's checkboxes as cards; Processes and Hush are Windows only, the login item only in the installed app
+// the tray's checkboxes as cards; Processes is Windows only, the login item only in the installed app
 const feats = () => [
   { k: 'answerQuestions', n: 'Answer questions', ic: 'q', d: 'Questions wait on the island and hide from the thread until you answer.' },
   { k: 'answerOnIsland', n: 'Answer permissions', ic: 'perm', d: 'Allow or deny on the island. The thread waits until you pick.' },

@@ -138,12 +138,13 @@ Claude sessions can leave dev servers, log tails and watchers running after you 
 - The engine is `reap/reap.ps1` (rules from [zclean](https://github.com/TheStack-ai/zclean), MIT). It re-checks each PID's start time and command before `taskkill /T`, kills at most 20 at a time, and logs to `~/.claude/reap.log`. Run it alone: `reap.ps1` lists, `-Kill <pids>`, `-Json`, `-SelfTest`.
 - While on, LOUPE runs it every 2 minutes and when the panel opens. Off, it never runs.
 
-## Hush (Windows)
-[Hush](https://github.com/loupedesk/hush) mutes you on Discord while you dictate to the Claude app. Turn on the **Hush** tile in LOUPE's tray panel (left click the tray icon) and LOUPE runs it for you: no second tray icon. Off by default. On, the tile shows Hush's status, and right click on the tray icon has a Hush row with Pause, Quiet mute, updates and Turn off Hush inside.
-- LOUPE downloads `Hush.exe` from Hush's releases into its own settings folder and runs it only if its `.sig` checks out against the release key. It updates it the same way, once a day, never while Hush holds a mute.
-- Hush's status, Pause and Quiet mute show in the tray. It starts and stops with LOUPE, so LOUPE's Start with Windows covers it.
-- Both installed: LOUPE turns its Hush row on by itself the first time, and the Hush app (1.7.0 or later) steps aside within a few seconds, so there is one tray icon. It never hands over mid-dictation, and Discord is never muted twice. When LOUPE quits, the Hush app runs as usual the next time it starts. **Turn off Hush** in LOUPE's tray keeps it off.
-- Hush needs a Discord app of your own (Discord allows voice control for nothing else). **Set up Discord keys…** opens a small window for its Client ID and secret and saves them as your user env vars, the same ones Hush's installer writes. Then accept Discord's Authorize popup once.
+## Hush
+[Hush](https://github.com/loupedesk/hush) mutes you on Discord while you dictate to the Claude app. Turn on the **Hush** tile in LOUPE's tray or menu bar panel (left click the icon) and LOUPE runs it for you: no second icon. Off by default. On, the tile shows Hush's status, and right click on the tray icon has a Hush row with Pause, Quiet mute, updates and Turn off Hush inside.
+- Windows: LOUPE downloads `Hush.exe` from Hush's releases into its own settings folder and runs it only if its `.sig` checks out against the release key. It updates it the same way, once a day, never while Hush holds a mute.
+- Mac: LOUPE downloads `hush-v<version>.zip` (1.8.0 or later) the same way, checks its `.sig` against the same keys, unpacks it and runs `python3 -I hush.py --headless`. That needs the Python 3 of the Xcode command line tools (or Homebrew) and nothing else. Without it the tile says Hush needs Python 3.
+- Hush's status, Pause and Quiet mute show in the tray. It starts and stops with LOUPE, so LOUPE's Start with Windows or Open at Login covers it.
+- Both installed: LOUPE turns its Hush row on by itself the first time, and the Hush app (1.7.0 or later on Windows, 1.8.0 or later on the Mac) steps aside within a few seconds, so there is one icon. It never hands over mid-dictation, and Discord is never muted twice. When LOUPE quits, the Hush app runs as usual the next time it starts. **Turn off Hush** in LOUPE's tray keeps it off.
+- Hush needs a Discord app of your own (Discord allows voice control for nothing else). **Set up Discord keys…** opens a small window for its Client ID and secret and saves them where Hush's installer does: your user env vars on Windows, `~/Library/Application Support/Hush/keys.json` (readable only by you) on the Mac. Then accept Discord's Authorize popup once.
 
 ## Check it
 

@@ -529,20 +529,34 @@ app.whenReady().then(() => {
     win.webContents.send('config', { ...cfg, dock: place(), procsOk: !MAC });
   };
   const saveCfg = () => store.save(cfgPath, cfg);
-  // Hush add-on (Windows, hush.js). LOUPE owns its startup, so it rides on LOUPE's own. hushHeld(): is Hush's per-login lock
-  // taken (the Hush app still running)? Asked through kernel32, so no process starts every 5 s.
+  // Hush add-on (hush.js). LOUPE owns its startup, so it rides on LOUPE's own. hushHeld(): is Hush's per-login lock
+  // taken (the Hush app still running)? Asked through kernel32 (a named mutex) or libc (an flock on the Mac), so no
+  // process starts every 5 s. The Mac check takes the lock for a moment and lets go at once.
+  const HUSH_STATE = MAC ? path.join(os.homedir(), 'Library', 'Application Support', 'Hush') : path.join(process.env.LOCALAPPDATA || '', 'Hush');
   let hushHeld = () => false;
-  if (!MAC) try {
-    const k32 = require('koffi').load('kernel32.dll');
-    const openMutex = k32.func('intptr_t __stdcall OpenMutexW(uint32 access, bool inherit, str16 name)');
-    const closeHandle = k32.func('bool __stdcall CloseHandle(intptr_t h)');
-    hushHeld = () => { const h = openMutex(0x00100000, false, 'Local\\Hush'); if (h) closeHandle(h); return !!h; }; // SYNCHRONIZE
+  try {
+    if (MAC) {
+      const flock = require('koffi').load('/usr/lib/libSystem.B.dylib').func('int flock(int fd, int op)');
+      hushHeld = () => {
+        let fd;
+        try { fd = fs.openSync(path.join(HUSH_STATE, 'hush.lock'), 'r'); } catch { return false; } // no lock file: no Hush yet
+        try { if (flock(fd, 2 | 4) !== 0) return true; flock(fd, 8); return false; } // LOCK_EX | LOCK_NB, then LOCK_UN
+        finally { fs.closeSync(fd); }
+      };
+    } else {
+      const k32 = require('koffi').load('kernel32.dll');
+      const openMutex = k32.func('intptr_t __stdcall OpenMutexW(uint32 access, bool inherit, str16 name)');
+      const closeHandle = k32.func('bool __stdcall CloseHandle(intptr_t h)');
+      hushHeld = () => { const h = openMutex(0x00100000, false, 'Local\\Hush'); if (h) closeHandle(h); return !!h; }; // SYNCHRONIZE
+    }
   } catch (e) { crash('hush lock check', e); }
-  const hush = MAC ? null : require('./hush').create({ dir: path.join(app.getPath('userData'), 'hush'),
-    flag: path.join(process.env.LOCALAPPDATA || '', 'Hush', 'loupe.json'), held: hushHeld,
+  const hush = require('./hush').create({ dir: path.join(app.getPath('userData'), 'hush'), mac: MAC,
+    flag: path.join(HUSH_STATE, 'loupe.json'), held: hushHeld,
     onChange: () => menu(), log: m => crash('hush', m) });
   // both installed: LOUPE takes Hush in once, so there is one tray icon. Turn off Hush in the tray keeps it off.
-  if (hush && !('hush' in cfg) && fs.existsSync(path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Hush', 'Hush.exe'))) { cfg.hush = true; saveCfg(); }
+  const hushApp = MAC ? path.join(os.homedir(), 'Library', 'LaunchAgents', 'com.gigolajulian.hush.plist')
+    : path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Hush', 'Hush.exe');
+  if (!('hush' in cfg) && fs.existsSync(hushApp)) { cfg.hush = true; saveCfg(); }
   if (hush && cfg.hush) hush.enable();
   let hushStopped = false; // quit waits for Hush to give back any mute it holds
   if (hush) app.on('before-quit', e => {
@@ -560,13 +574,18 @@ app.whenReady().then(() => {
     lockDown(keysWin);
     keysWin.loadFile(path.join(__dirname, 'hush-keys.html'));
   };
-  // the same user env vars Hush's install.ps1 writes; values go in on stdin, never on a command line
+  // the same keys Hush's installer writes: user env vars on Windows (values go in on stdin, never on a command line), the
+  // keys.json file (mode 600) on the Mac
   ipcMain.handle('hush-keys', (e, k) => {
     if (!keysWin || keysWin.isDestroyed() || e.sender !== keysWin.webContents) return 'Not allowed';
     if (!k) return shell.openExternal('https://discord.com/developers/applications'), '';
     const id = String(k.id || ''), secret = String(k.secret || '');
     if (!/^\d{15,22}$/.test(id)) return 'The Client ID is a long number, from the OAuth2 page.';
     if (!/^[\w-]{16,64}$/.test(secret)) return 'That secret does not look right. Reset Secret and copy it again.';
+    if (MAC) {
+      try { require('./hush').saveMacKeys(path.join(HUSH_STATE, 'keys.json'), id, secret); return ''; }
+      catch (err) { crash('hush keys', err); return 'Could not save the keys. Try again.'; }
+    }
     return new Promise(res => {
       const p = require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
         "$id,$s = @($input); [Environment]::SetEnvironmentVariable('DISCORD_CLIENT_ID',$id,'User'); [Environment]::SetEnvironmentVariable('DISCORD_CLIENT_SECRET',$s,'User')"],
@@ -605,7 +624,7 @@ app.whenReady().then(() => {
     const h = hush.state();
     if (h.phase === 'installing' || h.phase === 'off') return h.phase === 'off' ? 'starting' : 'installing';
     if (h.phase === 'standalone') return 'taking over from the Hush app';
-    if (h.phase === 'failed') return h.version ? 'starting again' : 'could not be installed';
+    if (h.phase === 'failed') return /Python/.test(h.note || '') ? 'needs Python 3' : h.version ? 'starting again' : 'could not be installed';
     if (h.keys === false) return 'needs Discord keys';
     return HUSH_SAYS.includes(h.status) ? h.status : 'cannot reach Discord';
   };
@@ -614,8 +633,8 @@ app.whenReady().then(() => {
     if (!hush || !cfg.hush) return [];
     const h = hush.state(), dim = label => ({ label, enabled: false }), note = h.note ? [dim(h.note)] : [];
     const items = h.phase === 'installing' || h.phase === 'off' ? []
-      : h.phase === 'standalone' ? [dim('Your Hush app hands over within a few seconds. Before 1.7.0 it keeps running.')]
-      : h.phase === 'failed' ? [...note, ...(h.version ? [] : [{ label: 'Try again', click: () => hush.enable() }])]
+      : h.phase === 'standalone' ? [dim(`Your Hush app hands over within a few seconds. Before ${MAC ? '1.8.0' : '1.7.0'} it keeps running.`)]
+      : h.phase === 'failed' ? [...note, ...(h.version && !/Python/.test(h.note || '') ? [] : [{ label: 'Try again', click: () => hush.enable() }])]
       : h.keys === false ? [{ label: 'Set up Discord keys…', click: hushKeys }]
       : [...note,
         { label: 'Pause', type: 'checkbox', checked: !!h.paused, click: () => hush.send(h.paused ? 'resume' : 'pause') },

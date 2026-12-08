@@ -2,6 +2,11 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.10 (not released yet)
+
+- Mac: LOUPE runs Hush too, so Discord mutes while you dictate with one menu bar icon. Turn on the Hush tile in the panel. LOUPE downloads the signed Hush release (1.8.0 or later), checks its signature and runs it on the Mac's own Python 3. Right click has the same Hush row as Windows: Pause, Quiet mute, Discord keys and updates.
+- With the Hush menu bar app installed too, LOUPE takes Hush in once, and the app (1.8.0 or later) steps aside within a few seconds.
+
 ## 0.3.9 (2026-12-08)
 
 - The island shows the three dots of the LOUPE mark instead of the dotted orb. They breathe when all is calm, circle while Claude thinks, hop while it works, and the middle dot turns cyan and pulses when a session needs you. Switching states never jumps.

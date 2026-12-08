@@ -9,7 +9,7 @@ const killList = pids => (Array.isArray(pids) ? pids : []).map(String).filter(p 
 // Returns the config patch, or null. login is never written to config (app.setLoginItemSettings), and only when packaged.
 const CHOICES = { where: ['top', 'above'], glass: ['clear', 'dark', 'solid'], size: ['small', 'normal'], closeDelay: [0, 150, 300, 600, 1000, 2000, 5000] };
 const TOGGLES = ['answerQuestions', 'answerOnIsland', 'procs', 'sound', 'goo', 'hush', 'login'];
-const WINDOWS_ONLY = ['where', 'size', 'procs', 'hush'];
+const WINDOWS_ONLY = ['where', 'size', 'procs'];
 function setupPatch(k, v, { mac = false, packaged = false, hush = false } = {}) {
   if (mac && WINDOWS_ONLY.includes(k)) return null;
   if ((k === 'login' && !packaged) || (k === 'hush' && !hush)) return null;

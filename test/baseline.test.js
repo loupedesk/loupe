@@ -283,6 +283,7 @@ test('ABU-13: main, not the page, decides what the page may change or kill', () 
   const all = { packaged: true, hush: true };
   assert.deepStrictEqual(ipc.setupPatch('answerQuestions', true, all), { answerQuestions: true });
   assert.deepStrictEqual(ipc.setupPatch('closeDelay', 600, all), { closeDelay: 600 });
+  assert.deepStrictEqual(ipc.setupPatch('hush', true, { ...all, mac: true }), { hush: true }); // the Mac runs Hush too
   for (const [k, v, o] of [['answerQuestions', 'yes', all], ['closeDelay', 7, all], ['glass', 'neon', all], ['volume', 1, all], ['__proto__', true, all],
     ['login', true, { packaged: false }], ['hush', true, { packaged: true }], ['procs', true, { ...all, mac: true }], ['where', 'above', { ...all, mac: true }]])
     assert.strictEqual(ipc.setupPatch(k, v, o), null, `${k}=${v}`);
