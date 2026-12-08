@@ -287,17 +287,24 @@ test('ABU-13: main, not the page, decides what the page may change or kill', () 
     ['login', true, { packaged: false }], ['hush', true, { packaged: true }], ['procs', true, { ...all, mac: true }], ['where', 'above', { ...all, mac: true }]])
     assert.strictEqual(ipc.setupPatch(k, v, o), null, `${k}=${v}`);
   assert.match(main, /if \(!fromSetup\(e\)\) return null;\r?\n    const p = ipc\.setupPatch\(/);
+  // the tray flyout: only its own sender, and only its four tiles, with the same value checks
+  assert.deepStrictEqual(ipc.flyPatch('sound', false, all), { sound: false });
+  assert.deepStrictEqual(ipc.flyPatch('hush', true, all), { hush: true });
+  for (const [k, v, o] of [['goo', true, all], ['procs', true, all], ['login', true, all], ['closeDelay', 600, all], ['where', 'top', all],
+    ['volume', 1, all], ['__proto__', true, all], ['constructor', true, all], ['sound', 'off', all], ['hush', true, { packaged: true }]])
+    assert.strictEqual(ipc.flyPatch(k, v, o), null, `${k}=${v}`);
+  assert.match(main, /if \(!fromFly\(e\)\) return null;\r?\n    const p = ipc\.flyPatch\(/);
 });
 
 test('WEB-1: the page has a strict CSP and every window is sandboxed and locked to its page', () => {
-  for (const page of ['index.html', 'hush-keys.html', 'settings.html']) {
+  for (const page of ['index.html', 'hush-keys.html', 'settings.html', 'flyout.html']) {
     const csp = src(page).match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
     assert.match(csp, /default-src 'self'/);
     assert.ok(!/unsafe-eval/.test(csp) && !/script-src[^;]*unsafe-inline/.test(csp), csp);
   }
   const main = src('main.js'), wins = main.match(/new BrowserWindow\(/g).length;
   assert.strictEqual(main.match(/contextIsolation: true, nodeIntegration: false, sandbox: true/g).length, wins);
-  assert.strictEqual(main.match(/lockDown\((win|glass|keysWin|setupWin)\);/g).length, wins);
+  assert.strictEqual(main.match(/lockDown\((win|glass|keysWin|setupWin|flyWin)\);/g).length, wins);
 });
 
 test('WEB-7: process and session text is escaped before it goes into the page as HTML', () => {

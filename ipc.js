@@ -17,4 +17,8 @@ function setupPatch(k, v, { mac = false, packaged = false, hush = false } = {}) 
   return { [k]: v };
 }
 
-module.exports = { cfgPatch, killList, setupPatch };
+// The tray flyout (its own sender only) changes just its four tiles, with the settings window's checks.
+const FLY_KEYS = ['answerQuestions', 'answerOnIsland', 'sound', 'hush'];
+const flyPatch = (k, v, o) => (FLY_KEYS.includes(k) ? setupPatch(k, v, o) : null);
+
+module.exports = { cfgPatch, killList, setupPatch, flyPatch };

@@ -24,5 +24,10 @@ contextBridge.exposeInMainWorld('loupe', {
   setupDo: a => ipcRenderer.invoke('setup-do', a), // link | details | reset | updates | quit | close
   onSetup: cb => ipcRenderer.on('setup', (_, s) => cb(s)),
   onSetupMode: cb => ipcRenderer.on('setup-mode', (_, m) => cb(m)),
+  // the tray flyout (flyout.html); main answers only that window
+  flyGet: () => ipcRenderer.invoke('fly-get'),
+  flySet: (k, v) => ipcRenderer.invoke('fly-set', k, v),
+  flyDo: (a, arg) => ipcRenderer.send('fly-do', a, arg), // size | open | link | settings | update | quit
+  onFly: cb => ipcRenderer.on('fly', (_, s) => cb(s)),
   onMenubar: cb => ipcRenderer.on('menubar', (_, m) => cb(m)), // Mac: where app menus end and icons start
 });
