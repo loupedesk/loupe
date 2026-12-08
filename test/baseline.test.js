@@ -287,10 +287,11 @@ test('ABU-13: main, not the page, decides what the page may change or kill', () 
     ['login', true, { packaged: false }], ['hush', true, { packaged: true }], ['procs', true, { ...all, mac: true }], ['where', 'above', { ...all, mac: true }]])
     assert.strictEqual(ipc.setupPatch(k, v, o), null, `${k}=${v}`);
   assert.match(main, /if \(!fromSetup\(e\)\) return null;\r?\n    const p = ipc\.setupPatch\(/);
-  // the tray flyout: only its own sender, and only its four tiles, with the same value checks
+  // the tray flyout: only its own sender, and only its four tiles and Where, with the same value checks
   assert.deepStrictEqual(ipc.flyPatch('sound', false, all), { sound: false });
   assert.deepStrictEqual(ipc.flyPatch('hush', true, all), { hush: true });
-  for (const [k, v, o] of [['goo', true, all], ['procs', true, all], ['login', true, all], ['closeDelay', 600, all], ['where', 'top', all],
+  assert.deepStrictEqual(ipc.flyPatch('where', 'corner', all), { where: 'corner' });
+  for (const [k, v, o] of [['goo', true, all], ['procs', true, all], ['login', true, all], ['closeDelay', 600, all], ['where', 'left', all], ['where', 'corner', { ...all, mac: true }],
     ['volume', 1, all], ['__proto__', true, all], ['constructor', true, all], ['sound', 'off', all], ['hush', true, { packaged: true }]])
     assert.strictEqual(ipc.flyPatch(k, v, o), null, `${k}=${v}`);
   assert.match(main, /if \(!fromFly\(e\)\) return null;\r?\n    const p = ipc\.flyPatch\(/);

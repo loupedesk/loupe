@@ -510,8 +510,15 @@ app.whenReady().then(() => {
   // first run: one window instead of the old native asks (Start with Windows, Link Claude, Processes). Shown once:
   // only where those asks would have shown, and marked seen the moment it opens.
   const needsSetup = () => !cfg.setupSeen && ((app.isPackaged && !cfg.loginSet) || (!cfg.linkAsked && BAD.includes(linkState().state)));
-  // where: 'top' = top of the main display, 'above' = bottom edge of the display stacked above it (falls back to 'top')
+  // where: 'top' = top of the main display, 'above' = bottom edge of the display stacked above it (falls back to 'top'),
+  // 'corner' = a card in the main display's bottom right, 12 px inside the work area (above the taskbar).
+  // Returns the spot the renderer shapes the island for: 'dock', 'corner' or ''.
   const place = () => {
+    if (!MAC && cfg.where === 'corner') {
+      const wa = screen.getPrimaryDisplay().workArea;
+      win.setBounds({ x: wa.x + wa.width - W - 12, y: wa.y + wa.height - H - 12, width: W, height: H });
+      return 'corner';
+    }
     const p = screen.getPrimaryDisplay().bounds;
     const up = !MAC && cfg.where === 'above' && screen.getAllDisplays().map(x => x.bounds)
       .find(b => b.y + b.height === p.y && b.x < p.x + p.width && b.x + b.width > p.x);
@@ -519,14 +526,14 @@ app.whenReady().then(() => {
     // cfg.dx: where the island was dragged to, from the centre (#10). Clamped so the open panel stays on screen.
     const lim = d.width / 2 - 230, dx = MAC ? 0 : Math.max(-lim, Math.min(lim, cfg.dx || 0));
     win.setBounds({ x: Math.round(d.x + (d.width - W) / 2 + dx), y: up ? d.y + d.height - H : d.y, width: W, height: H });
-    return !!up;
+    return up ? 'dock' : '';
   };
   screen.on('display-added', () => { place(); sendCfg(); });
   screen.on('display-removed', () => { place(); sendCfg(); });
   screen.on('display-metrics-changed', () => { place(); sendCfg(); });
   const sendCfg = () => {
     if (!MAC) win.webContents.setZoomFactor(cfg.size === 'small' ? 0.85 : 1); // tray Size (#10); the notch keeps its fit
-    win.webContents.send('config', { ...cfg, dock: place(), procsOk: !MAC });
+    win.webContents.send('config', { ...cfg, spot: place(), procsOk: !MAC });
   };
   const saveCfg = () => store.save(cfgPath, cfg);
   // Hush add-on (Windows, hush.js). LOUPE owns its startup, so it rides on LOUPE's own. hushHeld(): is Hush's per-login lock
@@ -763,7 +770,7 @@ app.whenReady().then(() => {
     const dot = ['need', 'work', 'think'].find(st => rows.some(r => r.state === st)) || (bad ? 'need' : 'idle');
     return { dot, rows, version: app.getVersion(), ready, mac: MAC,
       link: { bad, line: bad ? `${linkLine(L.state)} · ${FIX[L.state]}` : linkLine(L.state) },
-      cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, sound: !!cfg.sound, hush: !!cfg.hush },
+      cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, sound: !!cfg.sound, hush: !!cfg.hush, where: cfg.where || 'top' },
       hush: hush ? (cfg.hush ? hushWord() : 'off') : null };
   };
   sendFly = () => { if (flyWin && !flyWin.isDestroyed() && flyWin.isVisible()) flyWin.webContents.send('fly', flyState()); };
@@ -791,6 +798,9 @@ app.whenReady().then(() => {
     // LOUPE_FLY (dev): stays open without focus, for snaps
     flyWin.on('blur', () => { if (process.env.LOUPE_FLY) return; flyHidAt = Date.now(); flyWin.hide(); });
     flyWin.on('closed', () => { flyWin = null; });
+    // the corner card sits where the flyout opens: it steps aside while the flyout shows
+    flyWin.on('show', () => { if (!MAC && cfg.where === 'corner') win.setOpacity(0); });
+    flyWin.on('hide', () => win.setOpacity(1));
   }
   const fromFly = e => flyWin && !flyWin.isDestroyed() && e.sender === flyWin.webContents;
   ipcMain.handle('fly-get', e => (fromFly(e) ? flyState() : null));

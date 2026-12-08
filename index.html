@@ -37,6 +37,20 @@
   .dock .island, .dock .island.open { border-radius: 16px 16px 0 0; }
   .dock .goo, .dock .wrap:has(.idle) .goo, .dock .wrap:has(.open) .goo { inset: 0 0 -20px 0; transform: scaleY(-1); opacity: 1; }
   .dock .goo > div { background: #050506; }
+  /* html.corner: a card in the bottom right of the main display, above the taskbar. Every corner round, grows up and
+     left from its corner, no goo drop. A touch more solid when calm, so its text reads over a white desktop. */
+  .corner body { align-items: flex-end; justify-content: flex-end; height: 100vh; }
+  .corner .wrap { align-self: flex-end; margin: 0; }
+  .corner .island { border-radius: 14px; padding: 7px 14px 7px 10px; }
+  .corner .island.open { border-radius: 18px; padding: 8px; }
+  .corner .goo { inset: 0; }
+  .corner .goo .main, .corner .wrap:has(.open) .goo .main { border-radius: 14px; }
+  .corner .wrap:has(.open) .goo .main { border-radius: 18px; }
+  .corner .goo .drop { display: none; }
+  .corner .wrap:has(.idle) .goo { opacity: .86; }
+  .corner.glass-solid .wrap:has(.idle) .goo { opacity: 1; }
+  .corner .body { width: 372px; }
+  .corner .sess { grid-template-columns: 1fr; }
   .island .tile { background: rgba(255,255,255,.05); }
   .island .code { background: rgba(0,0,0,.25); }
   .island .r.go:hover { background: rgba(255,255,255,.045); }
@@ -104,6 +118,11 @@
   .q { font-size: 13.5px; font-weight: 500; line-height: 1.35; padding: 2px 6px 6px; text-wrap: balance; }
   /* soft pills, right aligned; the filled accent one is the default action */
   .btns { display: flex; gap: 6px; justify-content: flex-end; padding: 6px 4px 0; }
+  /* the ask card's buttons are bigger, with In Claude a wide quiet pill on the left (placement mock, Julian 2026-12-08) */
+  .ask .btns { gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 4px 2px; }
+  .ask .btn { font-size: 13.5px; min-height: 38px; padding: 0 18px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+  .ask .btn.go { min-width: 128px; }
+  .ask .btn svg.i { width: 16px; height: 16px; }
   .btn { font: 500 12px var(--sans); color: var(--fg); background: rgba(255,255,255,.07); border: 0; border-radius: 999px; padding: 6px 14px; cursor: default; }
   .btn:hover { background: rgba(255,255,255,.12); }
   .btn.pri { color: #061214; background: var(--accent); }
