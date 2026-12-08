@@ -575,7 +575,7 @@ function drawLink() {
   if (!linkOn()) return linkEl.replaceChildren();
   const st = linkBad.state, t = {
     none: ['Link Claude Code to LOUPE', 'Adds 10 hooks to Claude Code so your sessions show here. Your other hooks stay, and settings.json is backed up first.', 'Link Claude'],
-    broken: ['Claude link needs repair', `${linkBad.problem} Link details in the tray has the full list.`, 'Repair link'],
+    broken: ['Claude link needs repair', `${linkBad.problem} Link details in Settings has the full list.`, 'Repair link'],
     node: ['Node.js not found', "Claude runs LOUPE's hooks with node. Install it, then repair the link.", 'Get Node.js'],
   }[st];
   linkEl.innerHTML = `<div class="tile"><div class="q">${esc(t[0])}</div><p>${esc(t[1])}</p><div class="btns">` +

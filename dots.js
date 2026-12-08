@@ -92,13 +92,14 @@ export function run(get, reduce) {
   const kick = () => { clearTimeout(timer); timer = 0; if (!raf) raf = requestAnimationFrame(frame); };
   function frame(now) {
     raf = 0;
+    if (last && now - last < 30) { raf = requestAnimationFrame(frame); return; } // 30 fps cap on fast displays
     const { state, shown } = get(), dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / 30;
     last = now;
     m.cur = state;
     const D = reduce.matches ? dots(state, 0) : m.step(dt);
     for (const [cv, k] of shown) draw(cv, D, k);
     if (reduce.matches || (!shown.length && m.settled())) { last = 0; return; }
-    timer = setTimeout(kick, 1000 / 30);
+    timer = setTimeout(kick, 24); // wakes a little early, so the next vsync lands near 33 ms
   }
   reduce.addEventListener('change', kick);
   kick();
