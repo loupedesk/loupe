@@ -2,6 +2,11 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.10 (2026-12-08)
+
+- Windows: LOUPE can sit in the bottom right, as a small card above the taskbar, instead of at the top of the screen. Pick it under Where in the tray panel, in Settings, or in the new Where step of the welcome window. The card grows upward when a session needs you and steps aside while the tray panel is open.
+- Every question and permission card has an In Claude button that opens the session in the Claude app. The card's buttons are bigger.
+
 ## 0.3.9 (2026-12-08)
 
 - The island shows the three dots of the LOUPE mark instead of the dotted orb. They breathe when all is calm, circle while Claude thinks, hop while it works, and the middle dot turns cyan and pulses when a session needs you. Switching states never jumps.
