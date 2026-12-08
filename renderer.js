@@ -218,22 +218,22 @@ function renderAsk(s, waiting) {
     who.append(t);
   }
   who.append(el('span', 'sp'), el('span', 'wait', waiting > 0 ? `+${waiting} waiting` : ''));
-  const inApp = el('button', 'link');
-  inApp.title = 'Answer in Claude';
-  inApp.innerHTML = '<svg class="i" style="width:13px;height:13px"><use href="#out"/></svg>';
-  inApp.onclick = () => { if (a.req) send('app'); window.loupe.open(s.id); };
+  // In Claude: a labelled pill left of the answer buttons. Hands a held ask back to the thread, then opens the session.
+  const inApp = btn('', 'go', () => { if (a.req) send('app'); window.loupe.open(s.id); });
+  inApp.innerHTML = '<svg class="i"><use href="#out"/></svg>In Claude';
   // ×: close the card here. A held ask goes back to Claude Code, which then asks in the thread
   const close = el('button', 'link');
   close.title = 'Dismiss';
   close.innerHTML = '<svg class="i" style="width:13px;height:13px"><use href="#x"/></svg>';
   close.onclick = () => { dismissed.add(key); if (a.req) send('app'); shown = null; render(last); };
-  who.append(inApp, close);
+  who.append(close);
   askEl.append(who);
 
   if (a.kind === 'perm') {
     if (a.detail) askEl.append(el('div', 'code', a.detail));
-    if (!a.req) return; // mirrored: answered in the thread, the card only shows it
     const row = el('div', 'btns');
+    row.append(inApp, el('span', 'sp'));
+    if (!a.req) { inApp.classList.add('pri'); return askEl.append(row); } // mirrored: answered in the thread, so In Claude is the one action
     row.append(btn('Allow', 'pri', () => send('allow')), btn('Deny', '', () => send('deny')));
     if (a.always) row.append(btn('Always', '', () => send('always')));
     askEl.append(row);
@@ -280,11 +280,12 @@ function renderAsk(s, waiting) {
     }
     askEl.append(row);
   });
-  // mirrored: Claude owns it, so the button just opens the session there, no picking needed (#14)
-  const submit = btn(a.req ? 'Submit' : 'Answer in Claude', 'pri', () => { if (!a.req) return window.loupe.open(s.id); if (done()) send(answers()); });
-  submit.disabled = !!a.req;
+  // mirrored: Claude owns it, so In Claude is the one action, no picking needed (#14)
+  const submit = btn('Submit', 'pri', () => { if (done()) send(answers()); });
+  submit.disabled = true;
   const ft = el('div', 'btns');
-  ft.append(submit);
+  ft.append(inApp, el('span', 'sp'));
+  if (a.req) ft.append(submit); else inApp.classList.add('pri');
   askEl.append(ft);
 }
 
@@ -297,7 +298,8 @@ window.loupe.onConfig(c => {
   if (!procsCfg.on) { procs = null; pview = false; }
   renderProcs();
   document.body.classList.toggle('goo-on', c.goo);
-  document.documentElement.classList.toggle('dock', !!c.dock);
+  document.documentElement.classList.toggle('dock', c.spot === 'dock');
+  document.documentElement.classList.toggle('corner', c.spot === 'corner');
   document.documentElement.classList.toggle('glass-dark', (c.glass || 'dark') === 'dark');
   document.documentElement.classList.toggle('glass-solid', c.glass === 'solid');
   volEl.value = master.gain.value = c.volume;
@@ -333,9 +335,10 @@ function resize(open) {
   morph = island.animate(
     [{ width: a.width + 'px', height: a.height + 'px' }, { width: b.width + 'px', height: b.height + 'px' }],
     { duration: open ? 520 : 440, easing: EASE });
-  if (document.body.classList.contains('goo-on')) drip(open, a.height, b.height);
+  const corner = document.documentElement.classList.contains('corner'); // the corner card has no drop
+  if (document.body.classList.contains('goo-on') && !corner) drip(open, a.height, b.height);
   (open ? island.querySelector('.body') : island.querySelector('.mini')).animate(
-    [{ opacity: 0, transform: 'translateY(-4px) scale(.98)' }, { opacity: 1, transform: 'none' }],
+    [{ opacity: 0, transform: `translateY(${corner ? 4 : -4}px) scale(.98)` }, { opacity: 1, transform: 'none' }],
     { duration: open ? 420 : 320, delay: open ? 110 : 140, easing: EASE, fill: 'backwards' });
 }
 
@@ -376,7 +379,7 @@ more.addEventListener('click', () => sess.classList.toggle('showterm'));
 // Windows: press and drag the island to slide it along its edge (#10). Under 5 px of travel it stays a click.
 let dragged = false;
 if (!notch) island.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || e.target.closest('button, input, textarea')) return;
+  if (e.button !== 0 || document.documentElement.classList.contains('corner') || e.target.closest('button, input, textarea')) return;
   const x0 = e.screenX, id = e.pointerId;
   let moving = false;
   const move = ev => {

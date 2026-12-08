@@ -50,13 +50,21 @@ function paint() {
   $('#s-link').textContent = line;
   $('#s-fix').hidden = !bad; $('#s-fix').textContent = fix || '';
 
-  // first-run steps
+  // first-run steps: 1 Link, w Where (Windows only), 2 Features
   $('#step1').style.display = step === 1 ? 'contents' : 'none'; $('#step2').style.display = step === 2 ? 'contents' : 'none';
-  $$('#dots button').forEach((b, i) => (i === step - 1 ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current')));
+  $('#stepw').style.display = step === 'w' ? 'contents' : 'none';
+  $$('#dots button').forEach(b => {
+    b.hidden = S.mac && b.dataset.s === 'w';
+    if (b.dataset.s === String(step)) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+  });
   $('#back').hidden = step === 1;
+  // Where: the left side shows one screen with the island at the pick, in place of the feature tiles
+  $('#scr').hidden = step !== 'w'; $('#tiles').hidden = $('#cap').hidden = $('#island').hidden = step === 'w';
+  $('#scr-isl').className = `isl ${S.cfg.where === 'corner' ? 'corner' : 'top'}`;
+  $$('.pk').forEach(b => b.setAttribute('aria-pressed', String(S.cfg.where === b.dataset.w)));
   const next = $('#next');
-  next.textContent = step === 2 ? 'Start LOUPE' : bad ? 'Skip for now' : 'Next';
-  next.classList.toggle('p', step === 2 || !bad);
+  next.textContent = step === 2 ? 'Start LOUPE' : step === 1 && bad ? 'Skip for now' : 'Next';
+  next.classList.toggle('p', step !== 1 || !bad);
 
   // island rows
   $$('.win-only').forEach(r => (r.hidden = S.mac));
@@ -72,15 +80,19 @@ const set = s => { if (s) { S = s; paint(); } };
 document.addEventListener('click', e => {
   const t = e.target.closest('.tg[data-k]');
   if (t) return void api.setupSet(t.dataset.k, !on(t.dataset.k)).then(set);
+  const w = e.target.closest('.pk[data-w]');
+  if (w) return void api.setupSet('where', w.dataset.w).then(set);
   const c = e.target.closest('.chips button');
   if (c) { const o = c.parentElement.dataset.o; return void api.setupSet(o, o === 'closeDelay' ? Number(c.dataset.v) : c.dataset.v).then(set); }
   const a = e.target.closest('[data-a]');
   if (a && !a.disabled) api.setupDo(a.dataset.a).then(set);
 });
 const setStep = s => { step = s; paint(); };
-$$('#dots button').forEach((b, i) => (b.onclick = () => setStep(i + 1)));
-$('#back').onclick = () => setStep(1);
-$('#next').onclick = () => (step === 1 ? setStep(2) : api.setupDo('close'));
+// the step order: the Mac has no Where step
+const ORDER = () => (S && S.mac ? [1, 2] : [1, 'w', 2]), at = d => ORDER()[ORDER().indexOf(step) + d];
+$$('#dots button').forEach(b => (b.onclick = () => setStep(b.dataset.s === 'w' ? 'w' : +b.dataset.s)));
+$('#back').onclick = () => setStep(at(-1));
+$('#next').onclick = () => (step === 2 ? api.setupDo('close') : setStep(at(1)));
 
 api.onSetup(set);
 api.onSetupMode(m => { mode = m === 'first' ? 'first' : 'settings'; step = 1; paint(); });

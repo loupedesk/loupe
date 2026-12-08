@@ -7,7 +7,7 @@ const killList = pids => (Array.isArray(pids) ? pids : []).map(String).filter(p 
 
 // What main accepts from the settings window (its own sender only): one known key with a value its tray item offers.
 // Returns the config patch, or null. login is never written to config (app.setLoginItemSettings), and only when packaged.
-const CHOICES = { where: ['top', 'above'], glass: ['clear', 'dark', 'solid'], size: ['small', 'normal'], closeDelay: [0, 150, 300, 600, 1000, 2000, 5000] };
+const CHOICES = { where: ['top', 'above', 'corner'], glass: ['clear', 'dark', 'solid'], size: ['small', 'normal'], closeDelay: [0, 150, 300, 600, 1000, 2000, 5000] };
 const TOGGLES = ['answerQuestions', 'answerOnIsland', 'procs', 'sound', 'goo', 'hush', 'login'];
 const WINDOWS_ONLY = ['where', 'size', 'procs', 'hush'];
 function setupPatch(k, v, { mac = false, packaged = false, hush = false } = {}) {
@@ -17,8 +17,8 @@ function setupPatch(k, v, { mac = false, packaged = false, hush = false } = {}) 
   return { [k]: v };
 }
 
-// The tray flyout (its own sender only) changes just its four tiles, with the settings window's checks.
-const FLY_KEYS = ['answerQuestions', 'answerOnIsland', 'sound', 'hush'];
+// The tray flyout (its own sender only) changes just its four tiles and Where, with the settings window's checks.
+const FLY_KEYS = ['answerQuestions', 'answerOnIsland', 'sound', 'hush', 'where'];
 const flyPatch = (k, v, o) => (FLY_KEYS.includes(k) ? setupPatch(k, v, o) : null);
 
 module.exports = { cfgPatch, killList, setupPatch, flyPatch };

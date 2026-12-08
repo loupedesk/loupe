@@ -29,6 +29,8 @@ function paint() {
     return b;
   }));
   for (const t of document.querySelectorAll('.qt')) t.setAttribute('aria-pressed', String(!!S.cfg[t.dataset.k]));
+  $('#where').hidden = S.mac; // Where is Windows only
+  for (const b of document.querySelectorAll('.ws button')) b.setAttribute('aria-pressed', String(S.cfg.where === b.dataset.w));
   $('#snd').textContent = S.cfg.sound ? 'On' : 'Off';
   $('#hush').hidden = S.hush === null; // Windows only
   if (S.hush !== null) $('#hush-s').textContent = cap(S.hush);
@@ -45,6 +47,7 @@ const set = s => {
 };
 
 for (const t of document.querySelectorAll('.qt')) t.onclick = () => api.flySet(t.dataset.k, !S.cfg[t.dataset.k]).then(set);
+for (const b of document.querySelectorAll('.ws button')) b.onclick = () => api.flySet('where', b.dataset.w).then(set);
 $('#fix').onclick = () => api.flyDo('link');
 $('#gear').onclick = () => api.flyDo('settings');
 $('#upd').onclick = () => api.flyDo('update');
