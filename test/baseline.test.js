@@ -286,7 +286,7 @@ test('ABU-13: main, not the page, decides what the page may change or kill', () 
   for (const [k, v, o] of [['answerQuestions', 'yes', all], ['closeDelay', 7, all], ['glass', 'neon', all], ['volume', 1, all], ['__proto__', true, all],
     ['login', true, { packaged: false }], ['hush', true, { packaged: true }], ['procs', true, { ...all, mac: true }], ['where', 'above', { ...all, mac: true }]])
     assert.strictEqual(ipc.setupPatch(k, v, o), null, `${k}=${v}`);
-  assert.match(main, /if \(!fromSetup\(e\)\) return null;\n    const p = ipc\.setupPatch\(/);
+  assert.match(main, /if \(!fromSetup\(e\)\) return null;\r?\n    const p = ipc\.setupPatch\(/);
 });
 
 test('WEB-1: the page has a strict CSP and every window is sandboxed and locked to its page', () => {
