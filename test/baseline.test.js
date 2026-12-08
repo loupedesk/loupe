@@ -70,9 +70,9 @@ test('EXIT-2: uninstall takes out only LOUPE hooks (backup first) and ~/.loupe, 
   assert.ok(/\$\{ifNot\} \$\{isUpdated\}[^!]*ExecWait/.test(nsh) && nsh.includes(String.raw`ExecWait '"$INSTDIR\LOUPE.exe" --uninstall'`));
   assert.ok(nsh.includes(String.raw`DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.juliangigola.loupe"`));
   assert.equal(pkg.nsis.deleteAppDataOnUninstall, true);
-  // login: only after the first-run question is answered yes, never switched on unasked
+  // login: only from the user's own switch (tray, or the first-run / settings window), never switched on unasked
   const main = src('main.js');
-  assert.ok(main.includes('app.setLoginItemSettings({ openAtLogin: response === 0 });'));
+  assert.ok(main.includes("if (k === 'login') app.setLoginItemSettings({ openAtLogin: v });"));
   assert.ok(!/openAtLogin: true/.test(main));
   assert.ok(pkg.files.includes('uninstall.js'));
   fs.rmSync(home, { recursive: true, force: true });
@@ -279,17 +279,25 @@ test('ABU-13: main, not the page, decides what the page may change or kill', () 
   const main = src('main.js');
   assert.match(main, /ipcMain\.on\('config', \(_, p\) => \{ const patch = ipc\.cfgPatch\(p\);/);
   assert.match(main, /pids = ipc\.killList\(pids\);/);
+  // the settings window: only its own sender, one known key, a value its tray item offers
+  const all = { packaged: true, hush: true };
+  assert.deepStrictEqual(ipc.setupPatch('answerQuestions', true, all), { answerQuestions: true });
+  assert.deepStrictEqual(ipc.setupPatch('closeDelay', 600, all), { closeDelay: 600 });
+  for (const [k, v, o] of [['answerQuestions', 'yes', all], ['closeDelay', 7, all], ['glass', 'neon', all], ['volume', 1, all], ['__proto__', true, all],
+    ['login', true, { packaged: false }], ['hush', true, { packaged: true }], ['procs', true, { ...all, mac: true }], ['where', 'above', { ...all, mac: true }]])
+    assert.strictEqual(ipc.setupPatch(k, v, o), null, `${k}=${v}`);
+  assert.match(main, /if \(!fromSetup\(e\)\) return null;\n    const p = ipc\.setupPatch\(/);
 });
 
 test('WEB-1: the page has a strict CSP and every window is sandboxed and locked to its page', () => {
-  for (const page of ['index.html', 'hush-keys.html']) {
+  for (const page of ['index.html', 'hush-keys.html', 'settings.html']) {
     const csp = src(page).match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
     assert.match(csp, /default-src 'self'/);
     assert.ok(!/unsafe-eval/.test(csp) && !/script-src[^;]*unsafe-inline/.test(csp), csp);
   }
   const main = src('main.js'), wins = main.match(/new BrowserWindow\(/g).length;
   assert.strictEqual(main.match(/contextIsolation: true, nodeIntegration: false, sandbox: true/g).length, wins);
-  assert.strictEqual(main.match(/lockDown\((win|glass|keysWin)\);/g).length, wins);
+  assert.strictEqual(main.match(/lockDown\((win|glass|keysWin|setupWin)\);/g).length, wins);
 });
 
 test('WEB-7: process and session text is escaped before it goes into the page as HTML', () => {

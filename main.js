@@ -24,7 +24,7 @@ const SETTINGS = path.join(os.homedir(), '.claude', 'settings.json');
 // Claude's own window is in front: Claude owns every prompt. New ones go straight to the thread, and ones LOUPE holds
 // go back to it the moment Claude comes to front, so a question never waits on both sides (#14).
 let claudeFront = false;
-let win, tray;
+let win, tray, setupWin = null; // setupWin: the first-run and settings window, open only on demand
 
 // LOUPE_USERDATA (dev, scripts/run-app.js): a scratch profile, so a test copy never shares the real one's lock or settings
 if (process.env.LOUPE_USERDATA) app.setPath('userData', process.env.LOUPE_USERDATA);
@@ -497,25 +497,9 @@ app.whenReady().then(() => {
   // quick settings live in the tray menu, saved to userData/config.json
   const cfgPath = path.join(app.getPath('userData'), 'config.json');
   const cfg = store.load(cfgPath, { closeDelay: 5000, sound: true, volume: 0.7, goo: true });
-  // first run of the installed app: ask once whether to start with Windows (EXIT-2); the tray checkbox owns it after
-  if (app.isPackaged && !cfg.loginSet) {
-    dialog.showMessageBox({ title: 'LOUPE', noLink: true, defaultId: 0, cancelId: 1,
-      message: MAC ? 'Open LOUPE when you log in?' : 'Start LOUPE with Windows?',
-      detail: `You can change this later in the tray (Settings > ${MAC ? 'Open at Login' : 'Start with Windows'}).`,
-      buttons: [MAC ? 'Open at Login' : 'Start with Windows', 'Not now'],
-    }).then(({ response }) => {
-      app.setLoginItemSettings({ openAtLogin: response === 0 });
-      cfg.loginSet = true; saveCfg(); menu(); firstLink();
-    });
-  }
-  // first run with no working link: ask once. After that the island and the tray show it until it is linked.
-  function firstLink() {
-    if (cfg.linkAsked || !BAD.includes(linkState().state)) return;
-    cfg.linkAsked = true; saveCfg();
-    dialog.showMessageBox({ title: 'LOUPE', noLink: true, defaultId: 0, cancelId: 1, message: 'Link Claude Code to LOUPE?',
-      detail: 'LOUPE adds 10 hooks to ~/.claude/settings.json so your sessions show on the island. It backs up the file first and leaves your other hooks alone.',
-      buttons: ['Link Claude', 'Not now'] }).then(({ response }) => response === 0 && link());
-  }
+  // first run: one window instead of the old native asks (Start with Windows, Link Claude, Processes). Shown once:
+  // only where those asks would have shown, and marked seen the moment it opens.
+  const needsSetup = () => !cfg.setupSeen && ((app.isPackaged && !cfg.loginSet) || (!cfg.linkAsked && BAD.includes(linkState().state)));
   // where: 'top' = top of the main display, 'above' = bottom edge of the display stacked above it (falls back to 'top')
   const place = () => {
     const p = screen.getPrimaryDisplay().bounds;
@@ -641,6 +625,7 @@ app.whenReady().then(() => {
     { label: 'Link details', click: () => hookCheck() },
     { type: 'separator' },
     ...hushRows(),
+    { label: 'Settings…', click: () => openSetup('settings') },
     // LOUPE's own settings, folded under one row so the menu stays short
     { label: 'Settings', submenu: [
       ...(MAC ? [] : [{ label: 'Where', submenu: [['top', 'Top of main screen'], ['above', 'Bottom of the screen above']].map(([v, label]) => ({
@@ -682,6 +667,7 @@ app.whenReady().then(() => {
       : { label: `Check for updates (${app.getVersion()})`, enabled: app.isPackaged, click: () => checkUpdates(true) },
     { label: 'Quit LOUPE', click: () => app.quit() },
   ]));
+    sendSetup(); // every tray, link, Hush and update change ends here: the settings window follows it
   };
   // updates: GitHub releases (package.json build.publish). Windows downloads in the background, then asks before it
   // installs (#1): "Restart to update" in a prompt once a day per version, and in the tray. Nothing installs on quit:
@@ -729,10 +715,65 @@ app.whenReady().then(() => {
     setInterval(() => checkUpdates(false), 4 * 3600e3);
     powerMonitor.on('resume', () => checkUpdates(false)); // a PC that sleeps more than it runs still hears of updates
   } catch (e) { console.log('updater failed', e); }
+  // the first-run and settings window (settings.html): a normal framed window, opened only from the tray or first run
+  const setupState = () => {
+    const L = linkState();
+    return { mac: MAC, packaged: app.isPackaged, version: app.getVersion(), ready, hush: !!hush,
+      login: app.isPackaged ? app.getLoginItemSettings().openAtLogin : null,
+      link: { state: L.state, line: linkLine(L.state), problem: L.problem },
+      cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, procs: !!cfg.procs, sound: !!cfg.sound,
+        goo: !!cfg.goo, hush: !!cfg.hush, where: cfg.where || 'top', glass: cfg.glass || 'dark', size: cfg.size || 'normal',
+        closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0) } };
+  };
+  function sendSetup() { if (setupWin && !setupWin.isDestroyed()) setupWin.webContents.send('setup', setupState()); }
+  function openSetup(mode) {
+    if (setupWin && !setupWin.isDestroyed()) { setupWin.webContents.send('setup-mode', mode); setupWin.show(); return setupWin.focus(); }
+    setupWin = new BrowserWindow({ width: 1000, height: 640, minWidth: 760, minHeight: 560, useContentSize: true, show: false,
+      backgroundColor: '#0b0c0e', title: 'LOUPE', icon: path.join(__dirname, 'icon.png'), autoHideMenuBar: true,
+      // Windows: native min / max / close on LOUPE's own dark strip, like the mock's title bar
+      ...(MAC ? {} : { titleBarStyle: 'hidden', titleBarOverlay: { color: '#0b0c0e', symbolColor: '#a6a6ac', height: 32 } }),
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    lockDown(setupWin);
+    setupWin.loadFile(path.join(__dirname, 'settings.html'), { query: { mode } });
+    setupWin.once('ready-to-show', () => { setupWin.show(); if (MAC) app.focus({ steal: true }); }); // the island never takes focus; this window does when opened
+    setupWin.on('focus', sendSetup); // a drag of the island saves cfg.dx without menu()
+    setupWin.on('closed', () => { setupWin = null; });
+    if (process.env.LOUPE_SNAP) setupWin.webContents.on('console-message', e => console.log('settings:', e.message));
+  }
+  const fromSetup = e => setupWin && !setupWin.isDestroyed() && e.sender === setupWin.webContents;
+  ipcMain.handle('setup-get', e => (fromSetup(e) ? setupState() : null));
+  // one setting from the window, checked here (ipc.setupPatch), then the same steps as its tray item
+  ipcMain.handle('setup-set', (e, k, v) => {
+    if (!fromSetup(e)) return null;
+    const p = ipc.setupPatch(k, v, { mac: MAC, packaged: app.isPackaged, hush: !!hush });
+    if (!p) return setupState();
+    if (k === 'login') app.setLoginItemSettings({ openAtLogin: v });
+    else {
+      Object.assign(cfg, p); saveCfg();
+      if (k === 'hush') { if (v) hush.enable(); else hush.disable(); }
+      if (k !== 'answerQuestions' && k !== 'answerOnIsland' && k !== 'hush') sendCfg();
+      if (k === 'procs') procsTick(true);
+    }
+    menu();
+    return setupState();
+  });
+  ipcMain.handle('setup-do', async (e, a) => {
+    if (!fromSetup(e)) return null;
+    if (a === 'link') { if (linkState().state === 'node') getNode(); else link(); } // link() shows its result, then menu() repaints here
+    else if (a === 'details') hookCheck();
+    else if (a === 'reset' && !MAC) { cfg.dx = 0; saveCfg(); place(); menu(); }
+    else if (a === 'updates') { if (ready) install(); else if (app.isPackaged) checkUpdates(true); }
+    else if (a === 'quit') app.quit();
+    else if (a === 'close') setupWin.close();
+    return setupState();
+  });
+
   menu();
   // first run or broken hooks: show the check with its Fix button, so setup never fails silently
   findNode(); menu();
-  if (/--(fix|check)-hooks/.test(process.argv.join(' '))) hookArgs(process.argv); else if (cfg.loginSet || !app.isPackaged) firstLink();
+  if (/--(fix|check)-hooks/.test(process.argv.join(' '))) hookArgs(process.argv);
+  else if (needsSetup()) { cfg.setupSeen = cfg.loginSet = cfg.linkAsked = cfg.procsAsked = true; saveCfg(); sendCfg(); openSetup('first'); }
+  else if (process.env.LOUPE_SETUP) openSetup(process.env.LOUPE_SETUP); // dev: open the window at launch, 'first' or 'settings'
   // the island's Link Claude / Repair link / Get Node.js
   ipcMain.on('link', (_, a) => (a === 'node' ? getNode() : link()));
   // the island's own sound controls, and the Processes switch
@@ -788,6 +829,9 @@ app.whenReady().then(() => {
     win.webContents.on('console-message', e => console.log('renderer:', e.message));
     win.webContents.on('preload-error', (_, p, err) => console.log('preload error', err));
     setInterval(() => win.webContents.capturePage().then(i => require('fs').writeFileSync(process.env.LOUPE_SNAP, i.toPNG())), 1000);
+    // the settings window, beside it as <snap>-setup.png; `setup:<js>` lines in LOUPE_CLICK run in that window
+    setInterval(() => setupWin && !setupWin.isDestroyed() && setupWin.webContents.capturePage()
+      .then(i => require('fs').writeFileSync(process.env.LOUPE_SNAP.replace(/\.png$/, '-setup.png'), i.toPNG())), 1000);
     // dev: LOUPE_CLICK=file. Each line of the file is a button label to click on the ask card, one per second.
     if (process.env.LOUPE_CLICK) setInterval(() => {
       const fs = require('fs');
@@ -803,6 +847,8 @@ app.whenReady().then(() => {
           fs.writeFileSync(process.env.LOUPE_SNAP.replace(/\.png$/, `-${name}-${String(i).padStart(2, '0')}.png`), img.toPNG())), i * 40);
         return;
       }
+      if (l.startsWith('setup:')) return setupWin && setupWin.webContents.executeJavaScript(l.slice(6)).then(r => console.log('setup:', JSON.stringify(r)));
+      if (l.startsWith('size:')) { const [w, h] = l.slice(5).split('x').map(Number); return setupWin && setupWin.setContentSize(w, h); }
       if (l.startsWith('js:')) return win.webContents.executeJavaScript(l.slice(3)).then(r => console.log('js:', JSON.stringify(r)));
       win.webContents.executeJavaScript(`[...document.querySelectorAll('#card button')].find(b => b.textContent.trim() === ${JSON.stringify(l)})?.click()`);
     }, 1000);

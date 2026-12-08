@@ -24,6 +24,8 @@
       "hush.js",
       "hush-keys.html",
       "hush-keys.js",
+      "settings.html",
+      "settings.js",
       "pipe.js",
       "store.js",
       "ipc.js",

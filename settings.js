@@ -1,0 +1,87 @@
+// The first-run and settings window. Main owns every value: each control asks main (setup-set / setup-do), which runs
+// the same steps as the matching tray item and sends the new state back; the tray's own changes arrive on 'setup'.
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const api = window.loupe;
+const I = {
+  q: '<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/><path d="M6.6 6a1.5 1.5 0 1 1 2 1.4c-.4.2-.6.5-.6.9"/>',
+  perm: '<rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>',
+  procs: '<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M4.5 6l2 2-2 2M8 10h3.5"/>',
+  sound: '<path d="M2.5 6h2.5L8.5 3v10L5 10H2.5z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5"/>',
+  goo: '<circle cx="6" cy="8" r="3"/><circle cx="11.5" cy="8" r="2"/><path d="M8.6 7.2c.6-.3 1.2-.3 1.6 0M8.6 8.8c.6.3 1.2.3 1.6 0"/>',
+  auto: '<path d="M8 1.5v6"/><path d="M4.6 3.8a5.5 5.5 0 1 0 6.8 0"/>',
+  hush: '<rect x="6" y="1.5" width="4" height="8" rx="2"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M2 2l12 12"/>',
+};
+const BAD = ['none', 'broken', 'node'];
+let S = null, mode = new URLSearchParams(location.search).get('mode') === 'first' ? 'first' : 'settings', step = 1;
+
+// the tray's checkboxes as cards; Processes and Hush are Windows only, the login item only in the installed app
+const feats = () => [
+  { k: 'answerQuestions', n: 'Answer questions', ic: 'q', d: 'Questions wait on the island and hide from the thread until you answer.' },
+  { k: 'answerOnIsland', n: 'Answer permissions', ic: 'perm', d: 'Allow or deny on the island. The thread waits until you pick.' },
+  ...(S.mac ? [] : [{ k: 'procs', n: 'Processes', ic: 'procs', tag: 'Windows', d: 'Lists dev servers and watchers sessions left running, so you can close them.' }]),
+  { k: 'sound', n: 'Sounds', ic: 'sound', d: 'A soft tone when a session needs you.' },
+  { k: 'goo', n: 'Gooey motion', ic: 'goo', d: 'The orb drops into the panel when it opens.' },
+  ...(S.packaged ? [{ k: 'login', n: S.mac ? 'Open at Login' : 'Start with Windows', ic: 'auto',
+    d: S.mac ? 'LOUPE opens when you log in and sits in the menu bar.' : 'LOUPE opens with Windows and sits in the tray.' }] : []),
+];
+const HUSH = { k: 'hush', n: 'Hush', ic: 'hush', d: 'Mutes Discord while you dictate to the Claude app, and unmutes only if it did the muting.' };
+const on = k => (k === 'login' ? !!S.login : !!S.cfg[k]);
+const svg = (k, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
+const tg = f => `<button class="tg" data-k="${f.k}" aria-pressed="${on(f.k)}" aria-label="${f.n}"></button>`;
+const card = (f, wide) => `<div class="card${on(f.k) ? ' on' : ''}${wide ? ' wide' : ''}"><div class="hd"><span class="ic">${svg(f.ic)}</span>` +
+  `<span class="nm">${f.n}</span>${f.tag ? `<span class="tag">${f.tag}</span>` : ''}${wide ? '' : tg(f)}</div>` +
+  (wide ? `<p class="tx">${f.d}</p>${tg(f)}` : `<p>${f.d}</p>`) + '</div>';
+
+function paint() {
+  if (!S) return;
+  document.body.classList.toggle('mac', S.mac);
+  $('#first').hidden = mode !== 'first'; $('#settings').hidden = mode !== 'settings';
+  const F = feats(), html = F.map(f => card(f)).join('') + (S.hush ? card(HUSH, true) : '');
+  $('#fr-cards').innerHTML = html; $('#set-cards').innerHTML = html;
+  $('#tiles').innerHTML = F.map(f => `<div class="tile${on(f.k) ? ' on' : ''}" title="${f.n}">${svg(f.ic, 28)}</div>`).join('');
+  $('#cap').textContent = `${F.filter(f => on(f.k)).length} of ${F.length} on`;
+
+  // the Claude link: session names are in the line, so text only
+  const bad = BAD.includes(S.link.state), fix = { none: 'Link Claude', broken: 'Repair link', node: 'Get Node.js' }[S.link.state];
+  const line = S.link.line + (bad && S.link.problem ? ` · ${S.link.problem}` : '');
+  $('#island').classList.toggle('need', bad); $('#island-t').textContent = bad ? S.link.line : 'Ready';
+  $('#link-dot').className = `dot ${bad ? 'need' : 'ok'}`; $('#link-t').textContent = line;
+  const lb = $('#link'); lb.disabled = !bad; lb.textContent = bad ? fix : 'Linked'; lb.classList.toggle('p', bad);
+  $('#s-link').textContent = line;
+  $('#s-fix').hidden = !bad; $('#s-fix').textContent = fix || '';
+
+  // first-run steps
+  $('#step1').style.display = step === 1 ? 'contents' : 'none'; $('#step2').style.display = step === 2 ? 'contents' : 'none';
+  $$('#dots button').forEach((b, i) => (i === step - 1 ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current')));
+  $('#back').hidden = step === 1;
+  const next = $('#next');
+  next.textContent = step === 2 ? 'Start LOUPE' : bad ? 'Skip for now' : 'Next';
+  next.classList.toggle('p', step === 2 || !bad);
+
+  // island rows
+  $$('.win-only').forEach(r => (r.hidden = S.mac));
+  $$('.chips').forEach(c => $$('button', c).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v) === String(S.cfg[c.dataset.o]))));
+  const dx = S.cfg.dx;
+  $('#s-pos').textContent = dx ? `Dragged ${Math.abs(dx)} px sideways` : 'Centered';
+  $('#s-reset').disabled = !dx;
+  $('#s-ver').textContent = S.ready ? `${S.version}, ${S.ready} downloaded` : S.version;
+  const upd = $('#s-upd'); upd.textContent = S.ready ? `Restart to update to ${S.ready}` : 'Check'; upd.disabled = !S.ready && !S.packaged;
+}
+const set = s => { if (s) { S = s; paint(); } };
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('.tg[data-k]');
+  if (t) return void api.setupSet(t.dataset.k, !on(t.dataset.k)).then(set);
+  const c = e.target.closest('.chips button');
+  if (c) { const o = c.parentElement.dataset.o; return void api.setupSet(o, o === 'closeDelay' ? Number(c.dataset.v) : c.dataset.v).then(set); }
+  const a = e.target.closest('[data-a]');
+  if (a && !a.disabled) api.setupDo(a.dataset.a).then(set);
+});
+const setStep = s => { step = s; paint(); };
+$$('#dots button').forEach((b, i) => (b.onclick = () => setStep(i + 1)));
+$('#back').onclick = () => setStep(1);
+$('#next').onclick = () => (step === 1 ? setStep(2) : api.setupDo('close'));
+
+api.onSetup(set);
+api.onSetupMode(m => { mode = m === 'first' ? 'first' : 'settings'; step = 1; paint(); });
+api.setupGet().then(set);

@@ -5,4 +5,16 @@ const PAGE_KEYS = new Set(['sound', 'volume', 'procs', 'procsAsked']);
 const cfgPatch = p => Object.fromEntries(Object.entries(p && typeof p === 'object' ? p : {}).filter(([k]) => PAGE_KEYS.has(k)));
 const killList = pids => (Array.isArray(pids) ? pids : []).map(String).filter(p => /^\d{3,7}(@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)?$/.test(p));
 
-module.exports = { cfgPatch, killList };
+// What main accepts from the settings window (its own sender only): one known key with a value its tray item offers.
+// Returns the config patch, or null. login is never written to config (app.setLoginItemSettings), and only when packaged.
+const CHOICES = { where: ['top', 'above'], glass: ['clear', 'dark', 'solid'], size: ['small', 'normal'], closeDelay: [0, 150, 300, 600, 1000, 2000, 5000] };
+const TOGGLES = ['answerQuestions', 'answerOnIsland', 'procs', 'sound', 'goo', 'hush', 'login'];
+const WINDOWS_ONLY = ['where', 'size', 'procs', 'hush'];
+function setupPatch(k, v, { mac = false, packaged = false, hush = false } = {}) {
+  if (mac && WINDOWS_ONLY.includes(k)) return null;
+  if ((k === 'login' && !packaged) || (k === 'hush' && !hush)) return null;
+  if (TOGGLES.includes(k) ? typeof v !== 'boolean' : !(Object.hasOwn(CHOICES, k) && CHOICES[k].includes(v))) return null;
+  return { [k]: v };
+}
+
+module.exports = { cfgPatch, killList, setupPatch };
