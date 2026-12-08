@@ -96,11 +96,11 @@ Windows installs from 0.2.12 on update themselves: LOUPE checks this repo's rele
 
 Claude Code talks to LOUPE through `relay.js`, which forwards each hook event over a named pipe (a Unix socket on the Mac). LOUPE writes its own copy to `~/.loupe/relay.js` on every launch, so updates reach it. If LOUPE is closed, the relay exits at once and Claude Code works as usual.
 
-The first line of the tray menu says whether Claude Code is linked:
+Left click the tray icon: the panel's first line says whether Claude Code is linked (also in the tray tooltip):
 
 - **Linked · 2:14 AM, JG WEBSITE NEW**: the time and session of the last hook event.
 - **Linked · waiting for a session**: the hooks are set, nothing has arrived since LOUPE started. Running sessions keep the hooks they started with, so restart them.
-- **Claude not linked**, **Claude link needs repair**, **Node.js not found**: the island stays visible with the same words in cyan, and opening it offers Link Claude, Repair link or Get Node.js. The tray has the same button. First run asks once.
+- **Claude not linked**, **Claude link needs repair**, **Node.js not found**: the island stays visible with the same words in cyan, and opening it offers Link Claude, Repair link or Get Node.js. The tray panel and Settings have the same button. First run asks once.
 
 Link Claude and Repair link back up `~/.claude/settings.json`, swap only LOUPE and Coucou hooks for the 10 LOUPE hooks, then send one test event through node and `~/.loupe/relay.js`. "Claude Code is linked" means that event reached LOUPE. On a Mac the hooks use node's full path from your login shell (`command -v node`), since the Claude app opened from the Dock may not have node on its PATH; plain `node` passes the check too.
 
@@ -129,7 +129,7 @@ Permissions and plan approvals show in the thread at once and LOUPE mirrors them
 
 ## Processes (Windows)
 
-Claude sessions can leave dev servers, log tails and watchers running after you are done with them. Processes lists them, and helps you close the ones you no longer need. It is off until you turn it on: LOUPE asks once after the update, and the tray's Settings > "Processes" switch or "Turn off" in the panel changes it any time.
+Claude sessions can leave dev servers, log tails and watchers running after you are done with them. Processes lists them, and helps you close the ones you no longer need. It is off until you turn it on: LOUPE asks once after the update, and the Processes switch in Settings (right click the tray icon) or "Turn off" in the panel changes it any time.
 
 - **Under each thread:** the hover list shows "2 bg" beside a thread with background tasks, and a Processes row at the bottom. Each thread is one line; click it for its tasks with port, memory, age and a Kill button.
 - **No session:** tasks whose thread is gone (closed, archived or crashed). A task under 15 minutes old, or one whose command names the folder of a session that is working, shows "in use" with no Kill.
@@ -139,7 +139,7 @@ Claude sessions can leave dev servers, log tails and watchers running after you 
 - While on, LOUPE runs it every 2 minutes and when the panel opens. Off, it never runs.
 
 ## Hush (Windows)
-[Hush](https://github.com/loupedesk/hush) mutes you on Discord while you dictate to the Claude app. Tick **Add Hush** in LOUPE's tray and LOUPE runs it for you: no second tray icon. Off by default. On, it is one tray row showing Hush's status, with Pause, Quiet mute, updates and Turn off Hush inside.
+[Hush](https://github.com/loupedesk/hush) mutes you on Discord while you dictate to the Claude app. Turn on the **Hush** tile in LOUPE's tray panel (left click the tray icon) and LOUPE runs it for you: no second tray icon. Off by default. On, the tile shows Hush's status, and right click on the tray icon has a Hush row with Pause, Quiet mute, updates and Turn off Hush inside.
 - LOUPE downloads `Hush.exe` from Hush's releases into its own settings folder and runs it only if its `.sig` checks out against the release key. It updates it the same way, once a day, never while Hush holds a mute.
 - Hush's status, Pause and Quiet mute show in the tray. It starts and stops with LOUPE, so LOUPE's Start with Windows covers it.
 - Both installed: LOUPE turns its Hush row on by itself the first time, and the Hush app (1.7.0 or later) steps aside within a few seconds, so there is one tray icon. It never hands over mid-dictation, and Discord is never muted twice. When LOUPE quits, the Hush app runs as usual the next time it starts. **Turn off Hush** in LOUPE's tray keeps it off.

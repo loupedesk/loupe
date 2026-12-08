@@ -19,12 +19,13 @@ let seq = 0, lastEvent = 0, lastName = '';
 // Link Claude's test event: its session id, and the callback waiting for it on the pipe
 const TEST = 'loupe-link-test';
 let linkProof = null;
-let menu = () => {}; // the tray menu, set once the tray exists
+let menu = () => {}; // repaints the tray tooltip, the island's link line, the settings window and the flyout; set once the tray exists
+let sendFly = () => {}; // the tray flyout's state, while it shows
 const SETTINGS = path.join(os.homedir(), '.claude', 'settings.json');
 // Claude's own window is in front: Claude owns every prompt. New ones go straight to the thread, and ones LOUPE holds
 // go back to it the moment Claude comes to front, so a question never waits on both sides (#14).
 let claudeFront = false;
-let win, tray;
+let win, tray, setupWin = null, flyWin = null; // setupWin: the first-run and settings window; flyWin: the tray flyout. Both on demand
 
 // LOUPE_USERDATA (dev, scripts/run-app.js): a scratch profile, so a test copy never shares the real one's lock or settings
 if (process.env.LOUPE_USERDATA) app.setPath('userData', process.env.LOUPE_USERDATA);
@@ -96,6 +97,7 @@ function push() {
   if (json === sentState && now - sentAt < 30e3) return;
   sentState = json; sentAt = now;
   win.webContents.send('state', list);
+  sendFly();
 }
 
 // the session's title (the app's rename, e.g. "JG - QA") is the last agent-name line in its transcript (sessions.js
@@ -454,10 +456,11 @@ app.whenReady().then(() => {
     }, 300);
   });
   // open a Code tab session in the Claude app. Terminal sessions have no app id, so nothing happens.
-  ipcMain.on('open', (_, id) => {
+  const openSession = id => {
     const s = sessions.get(id);
     if (s && /^local_[\w-]+$/.test(s.host)) shell.openExternal(`claude://claude.ai/epitaxy/${s.host}`);
-  });
+  };
+  ipcMain.on('open', (_, id) => openSession(id));
   // Windows: the foreground window's program, once a second. Mac: the menu bar helper reports it (setFront above).
   if (!MAC) try {
     const koffi = require('koffi');
@@ -493,29 +496,20 @@ app.whenReady().then(() => {
   if (MAC) trayImg.setTemplateImage(true);
   tray = new Tray(trayImg);
   tray.setToolTip('LOUPE');
-  if (!MAC) tray.on('click', () => { menu(); tray.popUpContextMenu(); }); // left click opens the menu too, fresh
-  // quick settings live in the tray menu, saved to userData/config.json
+  // left click: the flyout (a click on the icon while it shows first blurs it, which hides it: don't reopen at once).
+  // Right click: a short native menu. No setContextMenu, which on the Mac would take the left click too.
+  let flyHidAt = 0;
+  tray.on('click', () => {
+    if (flyWin && !flyWin.isDestroyed() && flyWin.isVisible()) return flyWin.hide();
+    if (Date.now() - flyHidAt > 300) openFly();
+  });
+  tray.on('right-click', () => tray.popUpContextMenu(trayMenu()));
+  // settings are saved to userData/config.json
   const cfgPath = path.join(app.getPath('userData'), 'config.json');
   const cfg = store.load(cfgPath, { closeDelay: 5000, sound: true, volume: 0.7, goo: true });
-  // first run of the installed app: ask once whether to start with Windows (EXIT-2); the tray checkbox owns it after
-  if (app.isPackaged && !cfg.loginSet) {
-    dialog.showMessageBox({ title: 'LOUPE', noLink: true, defaultId: 0, cancelId: 1,
-      message: MAC ? 'Open LOUPE when you log in?' : 'Start LOUPE with Windows?',
-      detail: `You can change this later in the tray (Settings > ${MAC ? 'Open at Login' : 'Start with Windows'}).`,
-      buttons: [MAC ? 'Open at Login' : 'Start with Windows', 'Not now'],
-    }).then(({ response }) => {
-      app.setLoginItemSettings({ openAtLogin: response === 0 });
-      cfg.loginSet = true; saveCfg(); menu(); firstLink();
-    });
-  }
-  // first run with no working link: ask once. After that the island and the tray show it until it is linked.
-  function firstLink() {
-    if (cfg.linkAsked || !BAD.includes(linkState().state)) return;
-    cfg.linkAsked = true; saveCfg();
-    dialog.showMessageBox({ title: 'LOUPE', noLink: true, defaultId: 0, cancelId: 1, message: 'Link Claude Code to LOUPE?',
-      detail: 'LOUPE adds 10 hooks to ~/.claude/settings.json so your sessions show on the island. It backs up the file first and leaves your other hooks alone.',
-      buttons: ['Link Claude', 'Not now'] }).then(({ response }) => response === 0 && link());
-  }
+  // first run: one window instead of the old native asks (Start with Windows, Link Claude, Processes). Shown once:
+  // only where those asks would have shown, and marked seen the moment it opens.
+  const needsSetup = () => !cfg.setupSeen && ((app.isPackaged && !cfg.loginSet) || (!cfg.linkAsked && BAD.includes(linkState().state)));
   // where: 'top' = top of the main display, 'above' = bottom edge of the display stacked above it (falls back to 'top')
   const place = () => {
     const p = screen.getPrimaryDisplay().bounds;
@@ -606,26 +600,30 @@ app.whenReady().then(() => {
     powerMonitor.on('unlock-screen', () => reload('unlock'));
   }
   const HUSH_SAYS = ['connected to Discord', 'muting Discord', 'Discord not running', 'paused', 'starting']; // else Hush's raw error text
-  // Hush (hush.js): one row. Off, a checkbox; on, its live status with everything else inside
+  // Hush's status in plain words: the tray row and the flyout tile
+  const hushWord = () => {
+    const h = hush.state();
+    if (h.phase === 'installing' || h.phase === 'off') return h.phase === 'off' ? 'starting' : 'installing';
+    if (h.phase === 'standalone') return 'taking over from the Hush app';
+    if (h.phase === 'failed') return h.version ? 'starting again' : 'could not be installed';
+    if (h.keys === false) return 'needs Discord keys';
+    return HUSH_SAYS.includes(h.status) ? h.status : 'cannot reach Discord';
+  };
+  // Hush (hush.js), in the tray's right-click menu while on: its live status with everything else inside
   const hushRows = () => {
-    if (!hush) return [];
-    const h = hush.state(), dim = label => ({ label, enabled: false });
-    if (!cfg.hush) return [{ label: 'Add Hush: mute Discord while you dictate', type: 'checkbox', checked: false,
-      click: () => { cfg.hush = true; saveCfg(); hush.enable(); menu(); } }];
-    const off = [{ type: 'separator' }, { label: 'Turn off Hush', click: () => { cfg.hush = false; saveCfg(); hush.disable(); menu(); } }];
-    const row = (label, items) => [{ label: `Hush: ${label}`, submenu: [...items, ...off] }];
-    if (h.phase === 'installing' || h.phase === 'off') return row(h.phase === 'off' ? 'starting' : 'installing', []);
-    if (h.phase === 'standalone') return row('taking over from the Hush app', [dim('Your Hush app hands over within a few seconds. Before 1.7.0 it keeps running.')]);
-    if (h.phase === 'failed') return row(h.version ? 'starting again' : 'could not be installed',
-      [...(h.note ? [dim(h.note)] : []), ...(h.version ? [] : [{ label: 'Try again', click: () => hush.enable() }])]);
-    if (h.keys === false) return row('needs Discord keys', [{ label: 'Set up Discord keys…', click: hushKeys }]);
-    return row(HUSH_SAYS.includes(h.status) ? h.status : 'cannot reach Discord', [
-      ...(h.note ? [dim(h.note)] : []),
-      { label: 'Pause', type: 'checkbox', checked: !!h.paused, click: () => hush.send(h.paused ? 'resume' : 'pause') },
-      { label: 'Quiet mute (no Discord sound)', type: 'checkbox', checked: !!h.quiet, click: () => hush.send(h.quiet ? 'quiet off' : 'quiet on') },
-      { type: 'separator' },
-      { label: `Check for updates (${h.version || '?'})`, click: () => hush.update(true) },
-    ]);
+    if (!hush || !cfg.hush) return [];
+    const h = hush.state(), dim = label => ({ label, enabled: false }), note = h.note ? [dim(h.note)] : [];
+    const items = h.phase === 'installing' || h.phase === 'off' ? []
+      : h.phase === 'standalone' ? [dim('Your Hush app hands over within a few seconds. Before 1.7.0 it keeps running.')]
+      : h.phase === 'failed' ? [...note, ...(h.version ? [] : [{ label: 'Try again', click: () => hush.enable() }])]
+      : h.keys === false ? [{ label: 'Set up Discord keys…', click: hushKeys }]
+      : [...note,
+        { label: 'Pause', type: 'checkbox', checked: !!h.paused, click: () => hush.send(h.paused ? 'resume' : 'pause') },
+        { label: 'Quiet mute (no Discord sound)', type: 'checkbox', checked: !!h.quiet, click: () => hush.send(h.quiet ? 'quiet off' : 'quiet on') },
+        { type: 'separator' },
+        { label: `Check for updates (${h.version || '?'})`, click: () => hush.update(true) }];
+    return [{ label: `Hush: ${hushWord()}`, submenu: [...items, { type: 'separator' },
+      { label: 'Turn off Hush', click: () => applySetting('hush', false, { hush: false }) }] }];
   };
   let sentLink = null;
   menu = () => {
@@ -634,55 +632,21 @@ app.whenReady().then(() => {
     // the island shows a bad link like a needs-you; sent only when it changed
     const lk = JSON.stringify(bad ? L : null);
     if (lk !== sentLink && !win.isDestroyed()) { sentLink = lk; win.webContents.send('link', bad ? L : null); }
-    tray.setContextMenu(Menu.buildFromTemplate([
-    { label: line, enabled: false },
-    ...(L.state === 'waiting' ? [{ label: 'New sessions show here. Restart open ones.', enabled: false }] : []),
-    ...(bad ? [{ label: L.state === 'none' ? 'Link Claude' : 'Repair link', click: () => link() }] : []),
-    { label: 'Link details', click: () => hookCheck() },
-    { type: 'separator' },
+    sendSetup(); sendFly(); // every tray, link, Hush and update change ends here: both windows follow it
+  };
+  // the tray's right-click menu, built fresh each time. Everything else is in the flyout and the Settings window.
+  const trayMenu = () => Menu.buildFromTemplate([
+    { label: 'Settings…', click: () => openSetup('settings') },
     ...hushRows(),
-    // LOUPE's own settings, folded under one row so the menu stays short
-    { label: 'Settings', submenu: [
-      ...(MAC ? [] : [{ label: 'Where', submenu: [['top', 'Top of main screen'], ['above', 'Bottom of the screen above']].map(([v, label]) => ({
-        label, type: 'radio', checked: (cfg.where || 'top') === v,
-        click: () => { cfg.where = v; saveCfg(); sendCfg(); menu(); },
-      })) }]),
-      { label: 'Glass', submenu: [['clear', 'Clear'], ['dark', 'Dark'], ['solid', 'Solid']].map(([v, label]) => ({
-        label, type: 'radio', checked: (cfg.glass || 'dark') === v, click: () => { cfg.glass = v; saveCfg(); sendCfg(); menu(); },
-      })) },
-      ...(MAC ? [] : [{ label: 'Size', submenu: [['small', 'Small'], ['normal', 'Normal']].map(([v, label]) => ({
-        label, type: 'radio', checked: (cfg.size || 'normal') === v, click: () => { cfg.size = v; saveCfg(); sendCfg(); menu(); },
-      })) }]),
-      ...(MAC ? [] : [{ label: 'Reset position', enabled: !!cfg.dx, click: () => { cfg.dx = 0; saveCfg(); place(); menu(); } }]),
-      { label: 'Close after hover', submenu: [0, 150, 300, 600, 1000, 2000, 5000].map(ms => ({
-        label: ms ? `${ms / 1000} s` : 'Instant', type: 'radio', checked: cfg.closeDelay === ms,
-        click: () => { cfg.closeDelay = ms; saveCfg(); sendCfg(); menu(); },
-      })) },
-      { label: 'Gooey motion', type: 'checkbox', checked: cfg.goo,
-        click: () => { cfg.goo = !cfg.goo; saveCfg(); sendCfg(); menu(); } },
-      ...(MAC ? [] : [{ label: 'Processes (leftovers from sessions)', type: 'checkbox', checked: !!cfg.procs,
-        click: () => { cfg.procs = !cfg.procs; cfg.procsAsked = true; saveCfg(); sendCfg(); menu(); procsTick(true); } }]),
-      { label: 'Sounds', type: 'checkbox', checked: cfg.sound,
-        click: () => { cfg.sound = !cfg.sound; saveCfg(); sendCfg(); menu(); } },
-      // relay.js reads these: on, they wait for the island and stay out of the thread until answered or Claude comes to front
-      { label: 'Answer questions on LOUPE (hides them from the thread until answered)', type: 'checkbox', checked: !!cfg.answerQuestions,
-        click: () => { cfg.answerQuestions = !cfg.answerQuestions; saveCfg(); menu(); } },
-      { label: 'Answer permissions on LOUPE (hides them from the thread until answered)', type: 'checkbox', checked: !!cfg.answerOnIsland,
-        click: () => { cfg.answerOnIsland = !cfg.answerOnIsland; saveCfg(); menu(); } },
-      // installed app only: in dev this would register electron.exe itself
-      ...(app.isPackaged ? [{ label: MAC ? 'Open at Login' : 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin,
-        click: item => { app.setLoginItemSettings({ openAtLogin: item.checked }); menu(); } }] : []),
-    ] },
-    { type: 'separator' },
     ...(MAC && axTrusted === false ? [{ label: 'Allow Accessibility for the menu bar slide…', click: () => {
       shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
       say('Accessibility for LOUPE', 'If LOUPE is already on in the list, select it, remove it with −, then add it back with + from Applications. Each new build needs this once.');
     } }] : []),
     ready ? { label: `Restart to update to ${ready}`, click: () => install() }
       : { label: `Check for updates (${app.getVersion()})`, enabled: app.isPackaged, click: () => checkUpdates(true) },
+    { type: 'separator' },
     { label: 'Quit LOUPE', click: () => app.quit() },
-  ]));
-  };
+  ]);
   // updates: GitHub releases (package.json build.publish). Windows downloads in the background, then asks before it
   // installs (#1): "Restart to update" in a prompt once a day per version, and in the tray. Nothing installs on quit:
   // LOUPE rarely quits on its own (Windows ends it at shutdown), which is how 0.2.14 sat on a downloaded 0.3.0 (#17).
@@ -729,10 +693,136 @@ app.whenReady().then(() => {
     setInterval(() => checkUpdates(false), 4 * 3600e3);
     powerMonitor.on('resume', () => checkUpdates(false)); // a PC that sleeps more than it runs still hears of updates
   } catch (e) { console.log('updater failed', e); }
+  // the first-run and settings window (settings.html): a normal framed window, opened only from the tray or first run
+  const setupState = () => {
+    const L = linkState();
+    return { mac: MAC, packaged: app.isPackaged, version: app.getVersion(), ready, hush: !!hush,
+      login: app.isPackaged ? app.getLoginItemSettings().openAtLogin : null,
+      link: { state: L.state, line: linkLine(L.state), problem: L.problem },
+      cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, procs: !!cfg.procs, sound: !!cfg.sound,
+        goo: !!cfg.goo, hush: !!cfg.hush, where: cfg.where || 'top', glass: cfg.glass || 'dark', size: cfg.size || 'normal',
+        closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0) } };
+  };
+  function sendSetup() { if (setupWin && !setupWin.isDestroyed()) setupWin.webContents.send('setup', setupState()); }
+  function openSetup(mode) {
+    if (setupWin && !setupWin.isDestroyed()) { setupWin.webContents.send('setup-mode', mode); setupWin.show(); return setupWin.focus(); }
+    setupWin = new BrowserWindow({ width: 1000, height: 640, minWidth: 760, minHeight: 560, useContentSize: true, show: false,
+      backgroundColor: '#0b0c0e', title: 'LOUPE', icon: path.join(__dirname, 'icon.png'), autoHideMenuBar: true,
+      // Windows: native min / max / close on LOUPE's own dark strip, like the mock's title bar
+      ...(MAC ? {} : { titleBarStyle: 'hidden', titleBarOverlay: { color: '#0b0c0e', symbolColor: '#a6a6ac', height: 32 } }),
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    lockDown(setupWin);
+    setupWin.loadFile(path.join(__dirname, 'settings.html'), { query: { mode } });
+    setupWin.once('ready-to-show', () => { setupWin.show(); if (MAC) app.focus({ steal: true }); }); // the island never takes focus; this window does when opened
+    setupWin.on('focus', sendSetup); // a drag of the island saves cfg.dx without menu()
+    setupWin.on('closed', () => { setupWin = null; });
+    if (process.env.LOUPE_SNAP) setupWin.webContents.on('console-message', e => console.log('settings:', e.message));
+  }
+  const fromSetup = e => setupWin && !setupWin.isDestroyed() && e.sender === setupWin.webContents;
+  ipcMain.handle('setup-get', e => (fromSetup(e) ? setupState() : null));
+  // one setting from the window, checked here (ipc.setupPatch), then the same steps as its tray item
+  ipcMain.handle('setup-set', (e, k, v) => {
+    if (!fromSetup(e)) return null;
+    const p = ipc.setupPatch(k, v, { mac: MAC, packaged: app.isPackaged, hush: !!hush });
+    if (p) applySetting(k, v, p);
+    return setupState();
+  });
+  // a checked setting from the settings window or the flyout: the same steps its tray item ran
+  function applySetting(k, v, p) {
+    if (k === 'login') app.setLoginItemSettings({ openAtLogin: v });
+    else {
+      Object.assign(cfg, p); saveCfg();
+      if (k === 'hush') { if (v) hush.enable(); else hush.disable(); }
+      if (k !== 'answerQuestions' && k !== 'answerOnIsland' && k !== 'hush') sendCfg();
+      if (k === 'procs') procsTick(true);
+    }
+    menu();
+  }
+  ipcMain.handle('setup-do', async (e, a) => {
+    if (!fromSetup(e)) return null;
+    if (a === 'link') { if (linkState().state === 'node') getNode(); else link(); } // link() shows its result, then menu() repaints here
+    else if (a === 'details') hookCheck();
+    else if (a === 'reset' && !MAC) { cfg.dx = 0; saveCfg(); place(); menu(); }
+    else if (a === 'updates') { if (ready) install(); else if (app.isPackaged) checkUpdates(true); }
+    else if (a === 'quit') app.quit();
+    else if (a === 'close') setupWin.close();
+    return setupState();
+  });
+
+  // the tray flyout (flyout.html, approved mock: mock/tray): a 340 px panel above the tray icon (under it on the Mac),
+  // made on the first left click and kept hidden after, shown on top and hidden when it loses focus
+  const FLY_W = 340, STEP = { need: 'needs you', think: 'thinking', done: 'done', ready: 'ready', err: 'stopped' };
+  const FIX = { none: 'Link Claude', broken: 'Repair link', node: 'Get Node.js' };
+  let flyH = 0, flyPending = false;
+  const flyState = () => {
+    const L = linkState(), bad = BAD.includes(L.state);
+    const rows = view(sessions).filter(s => s.state !== 'idle').slice(0, 6).map(s => ({ id: s.id, state: s.state,
+      name: s.title || [s.name, s.wt].filter(Boolean).join(' › '),
+      step: s.state === 'work' ? (s.line && s.line.row) || 'working' : STEP[s.state] || s.state }));
+    // the mark: the most urgent session, as on the island; a bad link reads like a needs-you
+    const dot = ['need', 'work', 'think'].find(st => rows.some(r => r.state === st)) || (bad ? 'need' : 'idle');
+    return { dot, rows, version: app.getVersion(), ready, mac: MAC,
+      link: { bad, line: bad ? `${linkLine(L.state)} · ${FIX[L.state]}` : linkLine(L.state) },
+      cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, sound: !!cfg.sound, hush: !!cfg.hush },
+      hush: hush ? (cfg.hush ? hushWord() : 'off') : null };
+  };
+  sendFly = () => { if (flyWin && !flyWin.isDestroyed() && flyWin.isVisible()) flyWin.webContents.send('fly', flyState()); };
+  const placeFly = () => {
+    const t = tray.getBounds(), d = t.width ? screen.getDisplayMatching(t) : screen.getPrimaryDisplay(), wa = d.workArea;
+    const r = t.width ? t : { x: wa.x + wa.width - 40, y: wa.y + wa.height, width: 0, height: 0 }; // an icon in the overflow has no bounds
+    const x = Math.min(Math.max(r.x + r.width / 2 - FLY_W / 2, wa.x + 8), wa.x + wa.width - FLY_W - 8);
+    const below = MAC || r.y < wa.y + wa.height / 2; // the Mac menu bar, or a taskbar on top
+    const y = below ? Math.max(wa.y, r.y + r.height) + 6 : Math.min(wa.y + wa.height, r.y) - flyH - 8;
+    flyWin.setBounds({ x: Math.round(x), y: Math.round(y), width: FLY_W, height: flyH });
+  };
+  const showFly = () => {
+    placeFly();
+    if (MAC) app.focus({ steal: true }); // the island never takes focus; the flyout does, so a click outside hides it
+    flyWin.show(); flyWin.focus(); sendFly();
+  };
+  function openFly() {
+    if (flyWin && !flyWin.isDestroyed()) return showFly();
+    flyWin = new BrowserWindow({ width: FLY_W, height: 300, show: false, frame: false, transparent: true, resizable: false, movable: false,
+      minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, title: 'LOUPE',
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    lockDown(flyWin);
+    flyWin.loadFile(path.join(__dirname, 'flyout.html'));
+    flyPending = true; // shown once the page reports its height, so it never opens at the wrong size
+    // LOUPE_FLY (dev): stays open without focus, for snaps
+    flyWin.on('blur', () => { if (process.env.LOUPE_FLY) return; flyHidAt = Date.now(); flyWin.hide(); });
+    flyWin.on('closed', () => { flyWin = null; });
+  }
+  const fromFly = e => flyWin && !flyWin.isDestroyed() && e.sender === flyWin.webContents;
+  ipcMain.handle('fly-get', e => (fromFly(e) ? flyState() : null));
+  // the flyout's four tiles only (ipc.flyPatch), then the same steps as the settings window
+  ipcMain.handle('fly-set', (e, k, v) => {
+    if (!fromFly(e)) return null;
+    const p = ipc.flyPatch(k, v, { mac: MAC, packaged: app.isPackaged, hush: !!hush });
+    if (p) applySetting(k, v, p);
+    return flyState();
+  });
+  ipcMain.on('fly-do', (e, a, arg) => {
+    if (!fromFly(e)) return;
+    if (a === 'size') {
+      const h = Math.min(700, Math.max(80, Math.round(+arg) || 0));
+      if (h !== flyH) { flyH = h; placeFly(); }
+      if (flyPending) { flyPending = false; showFly(); }
+      return;
+    }
+    if (a === 'open') { openSession(String(arg)); flyWin.hide(); }
+    else if (a === 'link') { if (linkState().state === 'node') getNode(); else link(); }
+    else if (a === 'settings') { flyWin.hide(); openSetup('settings'); }
+    else if (a === 'update') { if (ready) install(); }
+    else if (a === 'quit') app.quit();
+  });
+
   menu();
   // first run or broken hooks: show the check with its Fix button, so setup never fails silently
   findNode(); menu();
-  if (/--(fix|check)-hooks/.test(process.argv.join(' '))) hookArgs(process.argv); else if (cfg.loginSet || !app.isPackaged) firstLink();
+  if (/--(fix|check)-hooks/.test(process.argv.join(' '))) hookArgs(process.argv);
+  else if (needsSetup()) { cfg.setupSeen = cfg.loginSet = cfg.linkAsked = cfg.procsAsked = true; saveCfg(); sendCfg(); openSetup('first'); }
+  else if (process.env.LOUPE_SETUP) openSetup(process.env.LOUPE_SETUP); // dev: open the window at launch, 'first' or 'settings'
+  if (process.env.LOUPE_FLY) openFly(); // dev: open the tray flyout at launch
   // the island's Link Claude / Repair link / Get Node.js
   ipcMain.on('link', (_, a) => (a === 'node' ? getNode() : link()));
   // the island's own sound controls, and the Processes switch
@@ -788,6 +878,12 @@ app.whenReady().then(() => {
     win.webContents.on('console-message', e => console.log('renderer:', e.message));
     win.webContents.on('preload-error', (_, p, err) => console.log('preload error', err));
     setInterval(() => win.webContents.capturePage().then(i => require('fs').writeFileSync(process.env.LOUPE_SNAP, i.toPNG())), 1000);
+    // the settings window, beside it as <snap>-setup.png; `setup:<js>` lines in LOUPE_CLICK run in that window
+    setInterval(() => setupWin && !setupWin.isDestroyed() && setupWin.webContents.capturePage()
+      .then(i => require('fs').writeFileSync(process.env.LOUPE_SNAP.replace(/\.png$/, '-setup.png'), i.toPNG())), 1000);
+    // the tray flyout, as <snap>-fly.png; `fly:<js>` lines in LOUPE_CLICK run in it
+    setInterval(() => flyWin && !flyWin.isDestroyed() && flyWin.isVisible() && flyWin.webContents.capturePage()
+      .then(i => require('fs').writeFileSync(process.env.LOUPE_SNAP.replace(/\.png$/, '-fly.png'), i.toPNG())), 1000);
     // dev: LOUPE_CLICK=file. Each line of the file is a button label to click on the ask card, one per second.
     if (process.env.LOUPE_CLICK) setInterval(() => {
       const fs = require('fs');
@@ -803,6 +899,9 @@ app.whenReady().then(() => {
           fs.writeFileSync(process.env.LOUPE_SNAP.replace(/\.png$/, `-${name}-${String(i).padStart(2, '0')}.png`), img.toPNG())), i * 40);
         return;
       }
+      if (l.startsWith('fly:')) return flyWin && flyWin.webContents.executeJavaScript(l.slice(4)).then(r => console.log('fly:', JSON.stringify(r)));
+      if (l.startsWith('setup:')) return setupWin && setupWin.webContents.executeJavaScript(l.slice(6)).then(r => console.log('setup:', JSON.stringify(r)));
+      if (l.startsWith('size:')) { const [w, h] = l.slice(5).split('x').map(Number); return setupWin && setupWin.setContentSize(w, h); }
       if (l.startsWith('js:')) return win.webContents.executeJavaScript(l.slice(3)).then(r => console.log('js:', JSON.stringify(r)));
       win.webContents.executeJavaScript(`[...document.querySelectorAll('#card button')].find(b => b.textContent.trim() === ${JSON.stringify(l)})?.click()`);
     }, 1000);

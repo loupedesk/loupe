@@ -16,7 +16,7 @@ What LOUPE relies on:
 | GitHub Actions | `npm test` on Windows and macOS for each push and PR | merges go untested |
 | Claude Code hooks (`~/.claude/settings.json`) | every event LOUPE shows | nothing shows; the tray hook check says so |
 | Node.js on PATH | runs `~/.loupe/relay.js` for each hook | nothing shows; Claude Code works as usual |
-| electron, electron-updater, koffi, thinking-orbs | the app, updates, Windows calls, the orb | caught by Dependabot and `npm audit` in CI |
+| electron, electron-updater, koffi | the app, updates, Windows calls | caught by Dependabot and `npm audit` in CI |
 
 ## Secrets (SEC-2)
 

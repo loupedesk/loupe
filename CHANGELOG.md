@@ -2,6 +2,12 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.9 (2026-12-08)
+
+- The island shows the three dots of the LOUPE mark instead of the dotted orb. They breathe when all is calm, circle while Claude thinks, hop while it works, and the middle dot turns cyan and pulses when a session needs you. Switching states never jumps.
+- Left click on the tray icon opens a small panel: the Claude link, live sessions (click one to jump to it), switches for Questions, Permissions, Sounds and Hush, the version and Quit. Right click keeps a short menu.
+- A Settings window holds everything else: where the island sits, glass, size, close delay, gooey motion, Processes, Start with Windows and the Claude link.
+
 ## 0.3.8 (2026-11-28)
 
 - With the Hush app installed too, LOUPE takes Hush in: its Hush row turns on by itself, and the Hush app (1.7.0 or later) closes its own tray icon within a few seconds. One tray icon covers both. Turn off Hush in the tray keeps it off.

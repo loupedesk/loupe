@@ -18,5 +18,16 @@ contextBridge.exposeInMainWorld('loupe', {
   onLink: cb => ipcRenderer.on('link', (_, l) => cb(l)), // a bad Claude link { state, problem }, or null
   link: a => ipcRenderer.send('link', a), // Link Claude / Repair link, or 'node' to open nodejs.org
   hushKeys: keys => ipcRenderer.invoke('hush-keys', keys), // Hush keys window: save { id, secret }, or null opens Discord's page
+  // the settings window (settings.html); main answers only that window
+  setupGet: () => ipcRenderer.invoke('setup-get'),
+  setupSet: (k, v) => ipcRenderer.invoke('setup-set', k, v),
+  setupDo: a => ipcRenderer.invoke('setup-do', a), // link | details | reset | updates | quit | close
+  onSetup: cb => ipcRenderer.on('setup', (_, s) => cb(s)),
+  onSetupMode: cb => ipcRenderer.on('setup-mode', (_, m) => cb(m)),
+  // the tray flyout (flyout.html); main answers only that window
+  flyGet: () => ipcRenderer.invoke('fly-get'),
+  flySet: (k, v) => ipcRenderer.invoke('fly-set', k, v),
+  flyDo: (a, arg) => ipcRenderer.send('fly-do', a, arg), // size | open | link | settings | update | quit
+  onFly: cb => ipcRenderer.on('fly', (_, s) => cb(s)),
   onMenubar: cb => ipcRenderer.on('menubar', (_, m) => cb(m)), // Mac: where app menus end and icons start
 });
