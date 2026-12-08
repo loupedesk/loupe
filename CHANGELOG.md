@@ -2,6 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.11 (not released yet)
+
+- Mac: LOUPE updates itself, like on Windows. It downloads the new version in the background, checks its signature, and asks "LOUPE x is ready" with Restart to update or Later. No more downloading the zip by hand. Updating to 0.3.11 itself is the last manual download.
+
 ## 0.3.10 (2026-12-08)
 
 - Windows: LOUPE can sit in the bottom right, as a small card above the taskbar, instead of at the top of the screen. Pick it under Where in the tray panel, in Settings, or in the new Where step of the welcome window. The card grows upward when a session needs you and steps aside while the tray panel is open.
