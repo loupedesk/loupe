@@ -1,9 +1,12 @@
-// Hush add-on (Windows): LOUPE runs Hush (loupedesk/hush) as `Hush.exe --headless`, so one tray icon covers both.
-// LOUPE fetches the release exe, checks its .sig against the release keys (Windows Hello, or the ed25519 recovery key), and
-// talks to it over stdio: JSON status lines out, commands in. Hush holds a per-login lock, so Discord is never muted twice. While LOUPE runs Hush it writes flag ({"pid"}), and
-// the Hush app (1.7.0 and later) steps aside within 5 s, so one tray icon covers both. Until it has, LOUPE checks the
-// lock with held() (no process started) every 5 s.
-const { spawn } = require('child_process');
+// Hush add-on: LOUPE runs Hush (loupedesk/hush) headless, so one tray or menu bar icon covers both.
+// Windows: LOUPE fetches the release exe and runs `Hush.exe --headless`. macOS: it fetches the release zip, unpacks it and
+// runs `python3 hush.py --headless` (Hush 1.8.0 and later need nothing but the standard library there). Either way the
+// download's .sig is checked against the release keys (Windows Hello, or the ed25519 recovery key) before it is kept, and
+// LOUPE talks to Hush over stdio: JSON status lines out, commands in. Hush holds a per-login lock (a named mutex on
+// Windows, an flock on the Mac), so Discord is never muted twice. While LOUPE runs Hush it writes flag ({"pid"}), and the
+// Hush app (1.7.0 on Windows, 1.8.0 on the Mac) steps aside within 5 s, so one icon covers both. Until it has, LOUPE
+// checks the lock with held() (no process started) every 5 s.
+const { spawn, execFile } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -11,22 +14,24 @@ const { signed, HELLO, RECOVERY } = require('./update-signature');
 
 const API = 'https://api.github.com/repos/loupedesk/hush/releases/latest';
 const DAY = 24 * 3600e3, RETRY = 60e3, ASIDE = 5e3;
+const MAC_MIN = '1.8.0'; // the first Hush whose headless copy runs on the Mac's own python3 and that steps aside on the Mac
 const newer = (a, b) => { // 'x.y.z' strings: is a newer than b
   const x = a.split('.').map(Number), y = (b || '0').split('.').map(Number);
   for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
   return false;
 };
 
-// get(url) -> Buffer; injectable for the self-check
-async function latest(get) {
+// get(url) -> Buffer; injectable for the self-check. mac: the signed source zip, else the signed exe.
+async function latest(get, mac = false) {
   const rel = JSON.parse(await get(API));
   const v = String(rel.tag_name || '').replace(/^v/, ''), a = n => (rel.assets || []).find(x => x.name === n);
-  const exe = a(`hush-v${v}.exe`), sig = a(`hush-v${v}.exe.sig`);
-  if (!v || !exe || !sig) throw new Error(`Hush ${v || '?'} has no signed exe`);
-  return { v, exe: exe.browser_download_url, sig: sig.browser_download_url };
+  const name = `hush-v${v}.${mac ? 'zip' : 'exe'}`, file = a(name), sig = a(`${name}.sig`);
+  if (!v || !file || !sig) throw new Error(`Hush ${v || '?'} has no signed ${mac ? 'zip' : 'exe'}`);
+  if (mac && newer(MAC_MIN, v)) throw new Error(`Hush ${v} is older than ${MAC_MIN}`);
+  return { v, exe: file.browser_download_url, sig: sig.browser_download_url };
 }
 
-// download rel's exe to `to` only if its signature checks out
+// download rel's file to `to` only if its signature checks out
 async function fetchSigned(rel, to, get, key = [HELLO, RECOVERY]) {
   const data = await get(rel.exe), sig = String(await get(rel.sig));
   const sha = crypto.createHash('sha256').update(data).digest('hex');
@@ -40,17 +45,54 @@ const httpGet = async url => {
   return Buffer.from(await r.arrayBuffer());
 };
 
-function create({ dir, onChange, log = () => {}, get = httpGet, flag = null, held = () => false }) {
-  const exe = path.join(dir, 'Hush.exe'), verFile = path.join(dir, 'version.txt');
+const run = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, { timeout: 60e3 }, (e, out) => (e ? rej(e) : res(String(out)))));
+
+// Mac: a python3 (3.9 or later) that runs without asking for anything. /usr/bin/python3 is a stub that pops up an install
+// dialog until the Xcode command line tools are in, so it counts only once xcode-select has a folder.
+async function findPython(exists = fs.existsSync, sh = run) {
+  for (const p of ['/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3']) {
+    if (!exists(p)) continue;
+    if (p === '/usr/bin/python3') try { await sh('/usr/bin/xcode-select', ['-p']); } catch { continue; }
+    try { if ((await sh(p, ['-I', '-c', 'import sys; print(sys.version_info >= (3, 9))'])).trim() === 'True') return p; } catch {}
+  }
+  return null;
+}
+
+// Mac: unpack the signed zip (root folder hush/) into dir/app, swapping out the old copy only once the new one is whole
+async function unpack(zip, dir, sh = run) {
+  const tmp = path.join(dir, 'app.new'), app = path.join(dir, 'app'), old = path.join(dir, 'app.old');
+  fs.rmSync(tmp, { recursive: true, force: true });
+  await sh('/usr/bin/ditto', ['-x', '-k', zip, tmp]);
+  const root = path.join(tmp, 'hush');
+  if (!fs.existsSync(path.join(root, 'hush.py'))) throw new Error('the Hush zip has no hush.py');
+  fs.rmSync(old, { recursive: true, force: true });
+  if (fs.existsSync(app)) fs.renameSync(app, old);
+  fs.renameSync(root, app);
+  fs.rmSync(tmp, { recursive: true, force: true }); fs.rmSync(old, { recursive: true, force: true });
+}
+
+function create({ dir, onChange, log = () => {}, get = httpGet, flag = null, held = () => false, mac = false, python = findPython,
+  sh = run }) {
+  const exe = path.join(dir, mac ? path.join('app', 'hush.py') : 'Hush.exe'), verFile = path.join(dir, 'version.txt');
+  const dl = path.join(dir, mac ? 'hush.zip.new' : 'Hush.exe.new');
   const have = () => { try { return fs.existsSync(exe) && fs.readFileSync(verFile, 'utf8').trim(); } catch { return ''; } };
   // phase: off | installing | running | standalone | failed. The rest comes from Hush's own status line.
   let st = { phase: 'off', version: have() }, child = null, want = false, retry = null, daily = null, busy = false;
+  let py = null, finding = false; // Mac: the python3 that runs Hush, looked up once
   const set = p => { st = { ...st, ...p }; onChange(st); };
 
-  function start() {
-    if (child || !want || !fs.existsSync(exe)) return;
+  async function start() {
+    if (child || finding || !want || !fs.existsSync(exe)) return;
     if (held()) { set({ phase: 'standalone' }); clearTimeout(retry); retry = setTimeout(start, ASIDE); return; } // the Hush app is handing over
-    const c = child = spawn(exe, ['--headless'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    if (mac && !py) {
+      finding = true;
+      try { py = await python(); } finally { finding = false; }
+      if (child || !want) return;
+      if (!py) return set({ phase: 'failed', note: 'Hush needs Python 3: install the Xcode command line tools' });
+    }
+    // Mac, -I: Hush's own folder and the standard library only, never PYTHONPATH or user site-packages
+    const c = child = mac ? spawn(py, ['-I', exe, '--headless'], { stdio: ['pipe', 'pipe', 'ignore'], cwd: path.dirname(exe) })
+      : spawn(exe, ['--headless'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     let buf = '';
     c.stdout.on('data', d => {
       buf += d;
@@ -86,19 +128,21 @@ function create({ dir, onChange, log = () => {}, get = httpGet, flag = null, hel
   async function update(manual) {
     if (busy) return; busy = true;
     try {
-      const rel = await latest(get);
+      const rel = await latest(get, mac);
       if (!newer(rel.v, have())) { if (manual) { set({ note: `Hush ${have()} is up to date` }); setTimeout(() => st.note.endsWith('up to date') && set({ note: '' }), 10e3); } return; }
       if (have()) set({ note: `Downloading Hush ${rel.v}` });
       fs.mkdirSync(dir, { recursive: true });
-      await fetchSigned(rel, exe + '.new', get);
+      await fetchSigned(rel, dl, get);
       while (want && child && st.holding) await new Promise(r => setTimeout(r, 1000));
       await stop();
-      fs.renameSync(exe + '.new', exe); fs.writeFileSync(verFile, rel.v); // replaces in place, so a locked file keeps the old exe
+      if (mac) { await unpack(dl, dir, sh); fs.rmSync(dl, { force: true }); }
+      else fs.renameSync(dl, exe); // replaces in place, so a locked file keeps the old exe
+      fs.writeFileSync(verFile, rel.v);
       set({ version: rel.v, note: '' });
       log(`hush: updated to ${rel.v}`);
     } catch (e) {
       log(`hush: ${e.message}`);
-      fs.rmSync(exe + '.new', { force: true });
+      fs.rmSync(dl, { force: true });
       if (have()) set({ note: /not signed/.test(e.message) ? `${e.message}, kept ${have()}` : manual ? 'Hush update check failed' : st.note });
       else throw e;
     } finally { busy = false; start(); }
@@ -112,7 +156,11 @@ function create({ dir, onChange, log = () => {}, get = httpGet, flag = null, hel
     const had = have();
     if (!had) {
       set({ phase: 'installing', note: '' });
-      try { await update(false); } catch (e) { want = false; own(false); return set({ phase: 'failed', note: /not signed/.test(e.message) ? 'Hush could not be installed: not signed' : 'Hush could not be installed' }); }
+      try { await update(false); } catch (e) {
+        want = false; own(false);
+        const why = /not signed/.test(e.message) ? ': not signed' : /older than/.test(e.message) ? `: the Mac needs Hush ${MAC_MIN}` : '';
+        return set({ phase: 'failed', note: `Hush could not be installed${why}` });
+      }
       if (!want) return; // unticked while it downloaded
     }
     start();
@@ -132,4 +180,15 @@ function create({ dir, onChange, log = () => {}, get = httpGet, flag = null, hel
   return { enable, disable, stop, quit, send, update, state: () => st };
 }
 
-module.exports = { create, latest, fetchSigned, newer };
+// Mac: the Discord keys Hush reads, in the same file and mode its install.sh writes. Other keys in the file are kept.
+function saveMacKeys(file, id, secret) {
+  let k = {};
+  try { k = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch {}
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = file + '.new';
+  fs.writeFileSync(tmp, JSON.stringify({ ...k, DISCORD_CLIENT_ID: id, DISCORD_CLIENT_SECRET: secret }), { mode: 0o600 });
+  fs.chmodSync(tmp, 0o600); // mode applies only to a new file
+  fs.renameSync(tmp, file);
+}
+
+module.exports = { create, latest, fetchSigned, newer, findPython, unpack, saveMacKeys, MAC_MIN };

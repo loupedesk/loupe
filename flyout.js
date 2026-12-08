@@ -30,7 +30,7 @@ function paint() {
   }));
   for (const t of document.querySelectorAll('.qt')) t.setAttribute('aria-pressed', String(!!S.cfg[t.dataset.k]));
   $('#snd').textContent = S.cfg.sound ? 'On' : 'Off';
-  $('#hush').hidden = S.hush === null; // Windows only
+  $('#hush').hidden = S.hush === null; // null: this LOUPE has no Hush add-on
   if (S.hush !== null) $('#hush-s').textContent = cap(S.hush);
   $('#ver').textContent = S.ready ? `${S.version} → ${S.ready}` : S.version;
   $('#upd').hidden = !S.ready;
