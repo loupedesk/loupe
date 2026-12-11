@@ -15,13 +15,13 @@ const MODS = new Set([1, 2, 4, 5, 6, 0x10, 0x11, 0x12, 0xa0, 0xa1, 0xa2, 0xa3, 0
 // hotkeys: modifier keys only, so they can be held without typing anything. Top two first (2026-12-11:
 // nothing on Julian's PC holds a lone Right Alt or Right Ctrl; PowerToys, Discord and AMD use combos)
 const KEYS = {
-  ralt: { label: 'Right Alt', vks: [0xa5] },
   rctrl: { label: 'Right Ctrl', vks: [0xa3] },
+  ralt: { label: 'Right Alt', vks: [0xa5] },
   'lctrl+lalt': { label: 'Left Ctrl + Left Alt', vks: [0xa2, 0xa4] },
   'lctrl+lwin': { label: 'Left Ctrl + Left Win', vks: [0xa2, 0x5b] },
 };
-const TOP = ['ralt', 'rctrl'];
-const keyOf = cfg => KEYS[cfg.dictKey] ? cfg.dictKey : 'ralt';
+const TOP = ['rctrl', 'ralt']; // Right Ctrl first: a lone Alt or Win press opens menus (Claude's File menu, Start)
+const keyOf = cfg => KEYS[cfg.dictKey] ? cfg.dictKey : 'rctrl';
 const POLL = 25, TAP = 300, DOUBLE = 400, KEEP = 200;
 const MODEL_PICK = ['ggml-small.en-q5_1.bin', 'ggml-small.en.bin', 'ggml-base.en-q5_1.bin', 'ggml-base.en.bin']; // fast enough on a CPU
 
@@ -61,7 +61,6 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
   function start(lock) {
     exe = path.basename(frontExe() || '');
     phase = 'rec'; locked = lock;
-    tap(VK.MASK); // a no-op key while Alt is down, so letting go of Alt doesn't open the front app's menu bar
     send({ cmd: 'start', tag: NAME[styleOf(exe)], locked: lock });
   }
   let waitTimer = null;
@@ -83,6 +82,7 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
     const toggle = cfg.dictMode !== 'hold';
     if (both && !chord) { // pressed
       chord = true; heldAt = now;
+      tap(VK.MASK); // every press: a no-op key while Alt/Win is down, so letting go opens no menu bar or Start
       if (phase === 'rec' && locked) return stop(); // toggle or hands-free: this press stops
       if (phase === 'idle') { start(toggle); fresh = true; }
     } else if (!both && chord) { // let go

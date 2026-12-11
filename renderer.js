@@ -214,13 +214,6 @@ function note(f, at, len, type, peak) {
   o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.05);
 }
 
-function glide(f0, f1, len, peak) {
-  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
-  o.type = 'sine'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
-  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.06);
-  o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.1);
-}
-
 // open panel: speaker at top right, click shows the volume slider (0 = silent); saved through main's config
 const muteEl = $('mute'), volEl = $('volume');
 function showSound() {
@@ -237,10 +230,10 @@ const CUE = {
   need: () => { note(330, 0, .18, 'sine', .3); note(440, .12, .3, 'sine', .22); },
   done: () => note(1760, 0, .06, 'sine', .12),
   err: () => { note(220, 0, .15, 'triangle', .25); note(196, .17, .25, 'triangle', .25); },
-  // dictation: soft glide up when the mic opens, down when it closes (quiet, like the Claude app's)
-  rec: () => glide(620, 880, .13, .05),
-  stop: () => glide(880, 620, .13, .05),
-  cancel: () => glide(520, 440, .1, .04),
+  // dictation: S8 "bright pair" from cues.html (Julian, 2026-12-11), a touch quieter so it doesn't nag
+  rec: () => { note(988, 0, .08, 'triangle', .11); note(1480, .07, .16, 'triangle', .1); },
+  stop: () => { note(1480, 0, .08, 'triangle', .1); note(988, .07, .16, 'triangle', .1); },
+  cancel: () => note(740, 0, .1, 'triangle', .07),
 };
 const ding = k => { if (sound) { actx.resume(); CUE[k](); } };
 let trimSoon = 0;
