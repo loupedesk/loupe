@@ -2,7 +2,7 @@
 // (whisper.cpp CLI) turns it into text, dictate-text.js cleans it with rules, and it pastes into the app in front.
 // Nothing leaves the PC. Double tap the keys for hands-free (tap again to stop); Esc cancels. Off by default (tray > Dictation); the
 // key watch runs only while it is on, and stands down while Apex runs (EAC watches synthetic input).
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -138,13 +138,52 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
     }, 800);
   }
 
-  const transcribe = (wav, secs, w) => new Promise((resolve, reject) => {
+  // whisper-server kept warm next to whisper-cli: no process start or model read per clip, about 40% faster and no
+  // multi-second cold reads off a hard disk (measured 2026-12-11). The CLI stays the fallback until the server answers.
+  let srv = null; // { key, child, url, ready }
+  const stopServer = () => { if (srv) { try { srv.child.kill(); } catch {} srv = null; } };
+  function startServer(w) {
+    const exe = path.join(path.dirname(w.cli), 'whisper-server.exe');
+    if (!fs.existsSync(exe)) return;
+    const net = require('net'), probe = net.createServer();
+    probe.listen(0, '127.0.0.1', () => {
+      const port = probe.address().port;
+      probe.close(() => {
+        if (srv || !gameTimer) return; // started meanwhile, or dictation went off
+        const child = spawn(exe, ['-m', w.model, '-t', String(Math.min(8, os.cpus().length)), '--host', '127.0.0.1', '--port', String(port)], { windowsHide: true, stdio: 'ignore' });
+        const s = srv = { key: w.cli + '|' + w.model, child, url: `http://127.0.0.1:${port}/inference`, ready: false };
+        child.on('exit', () => { if (srv === s) srv = null; });
+        child.on('error', e => { log('whisper-server: ' + e.message); if (srv === s) srv = null; });
+        const ping = n => fetch(`http://127.0.0.1:${port}/`).then(() => { s.ready = true; }, () => { if (srv === s && n) setTimeout(ping, 250, n - 1); });
+        ping(120); // the model loads in about a second, slower off a cold hard disk
+      });
+    });
+  }
+  const server = w => {
+    if (srv && srv.key !== w.cli + '|' + w.model) stopServer(); // another folder was picked
+    if (!srv) startServer(w);
+    return srv && srv.ready ? srv : null;
+  };
+
+  const transcribe = async (wav, secs, w) => {
     // whisper reads a 30 s window by default; a context sized to the clip is 3x faster on a CPU (measured 2026-12-11)
     const ac = Math.min(1500, Math.max(384, Math.ceil(secs * 50) + 128));
     const hint = (cfg.dict || []).map(d => d && d.to).filter(Boolean).join(', ').slice(0, 300);
-    const args = ['-m', w.model, '-f', wav, '-t', String(Math.min(8, os.cpus().length)), '-nt', '-np', '-ac', String(ac), ...(hint ? ['--prompt', hint] : [])];
-    execFile(w.cli, args, { windowsHide: true, timeout: 60e3, maxBuffer: 4 << 20 }, (err, out) => err ? reject(err) : resolve(String(out)));
-  });
+    const s = server(w);
+    if (s) try {
+      const form = new FormData();
+      form.append('file', new Blob([fs.readFileSync(wav)], { type: 'audio/wav' }), 'clip.wav');
+      form.append('response_format', 'text'); form.append('audio_ctx', String(ac));
+      if (hint) form.append('prompt', hint);
+      const r = await fetch(s.url, { method: 'POST', body: form, signal: AbortSignal.timeout(60e3) });
+      if (r.ok) return await r.text();
+      log(`whisper-server: HTTP ${r.status}`);
+    } catch (e) { log('whisper-server: ' + e.message); }
+    return new Promise((resolve, reject) => {
+      const args = ['-m', w.model, '-f', wav, '-t', String(Math.min(8, os.cpus().length)), '-nt', '-np', '-ac', String(ac), ...(hint ? ['--prompt', hint] : [])];
+      execFile(w.cli, args, { windowsHide: true, timeout: 60e3, maxBuffer: 4 << 20 }, (err, out) => err ? reject(err) : resolve(String(out)));
+    });
+  };
 
   // the renderer's recording: 16 kHz mono WAV bytes; heard = the level went past the noise floor at some point
   async function done({ bytes, secs, heard }) {
@@ -195,13 +234,17 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
     if (timer || gameTimer) return;
     watch();
     gameTimer = setInterval(watch, 5000);
+    const w = whisper(); if (w) server(w); // warm before the first clip
     try { pasteLastOk = globalShortcut.register('Shift+Alt+Z', () => { if (hist[0] && !game) paste(hist[0].out, false); }); } catch { pasteLastOk = false; }
   }
   function disable() {
     clearInterval(timer); clearInterval(gameTimer); timer = gameTimer = null;
     try { globalShortcut.unregister('Shift+Alt+Z'); } catch {}
-    cancel();
+    cancel(); stopServer();
   }
+  // shortcut: a hard LOUPE crash leaves its whisper-server (about 300 MB, idle) running until reboot; upgrade to a
+  // Windows job object if orphans show up
+  app.on('will-quit', stopServer);
   const state = () => ({ on: !!gameTimer, game, whisper: whisper(), last: hist[0] || null, count: hist.length, keys: keys(), pasteLastOk });
   return { enable, disable, done, state, findWhisper };
 }
