@@ -1,4 +1,4 @@
-// Claude Code hook -> LOUPE. Fail-open: exits 0 with no output whenever LOUPE is closed or doesn't answer.
+// Claude Code or Codex hook -> LOUPE. Codex's hooks pass "codex" as the first argument (hooks.js). Fail-open: exits 0 with no output whenever LOUPE is closed or doesn't answer.
 // Questions and permissions show in the thread at once and LOUPE mirrors them. The tray's "Answer questions on LOUPE"
 // and "Answer permissions on LOUPE" make them wait for LOUPE instead (LOUPE hands them back when Claude comes to front).
 // LOUPE writes this file to ~/.loupe/relay.js on every launch. Usage in settings.json: node "<home>/.loupe/relay.js"
@@ -23,9 +23,11 @@ process.stdin.setEncoding('utf8');
 process.stdin.on('data', c => (raw += c));
 process.stdin.on('end', () => {
   let ev;
-  try { ev = JSON.parse(raw); } catch { return bail(); }
-  ev.orb_entry = process.env.CLAUDE_CODE_ENTRYPOINT || 'cli';
-  ev.orb_host = process.env.CLAUDE_CODE_HOST_SESSION_ID || ''; // Claude app session id, for claude:// links
+  try { ev = JSON.parse(raw.replace(/^\uFEFF/, '')); } catch { return bail(); }
+  const codex = process.argv[2] === 'codex';
+  ev.orb_agent = codex ? 'codex' : 'claude';
+  ev.orb_entry = codex ? 'codex' : process.env.CLAUDE_CODE_ENTRYPOINT || 'cli';
+  ev.orb_host = codex ? '' : process.env.CLAUDE_CODE_HOST_SESSION_ID || ''; // Claude app session id, for claude:// links
   ev.orb_ts = Date.now();
   ev.orb_ppid = process.ppid; // LOUPE walks up from here to the session's claude.exe, to group its background tasks
   // a held hook keeps its prompt out of the thread, so only the tray switches hold one (#14)

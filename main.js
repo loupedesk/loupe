@@ -17,6 +17,10 @@ const W = 760, H = 460;
 const sessions = new Map();
 const pending = new Map(); // req -> { sock, ev }: hooks waiting for an answer
 let seq = 0, lastEvent = 0, lastName = '';
+// Codex: its hooks file, the last Codex event since launch (proves it trusted LOUPE's hooks), and the main agent,
+// whose sessions sort first (cfg.mainAgent, kept here because the session list is built outside the app block)
+const CODEX_DIR = process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), CODEX = path.join(CODEX_DIR, 'hooks.json');
+let codexSeen = 0, codexName = '', mainAgent = 'claude';
 // Link Claude's test event: its session id, and the callback waiting for it on the pipe
 const TEST = 'loupe-link-test';
 let linkProof = null;
@@ -31,7 +35,7 @@ let win, tray, setupWin = null, flyWin = null; // setupWin: the first-run and se
 // LOUPE_USERDATA (dev, scripts/run-app.js): a scratch profile, so a test copy never shares the real one's lock or settings
 if (process.env.LOUPE_USERDATA) app.setPath('userData', process.env.LOUPE_USERDATA);
 // `LOUPE --uninstall`: the uninstaller's cleanup step (build/installer.nsh, EXIT-2). No window, no lock, exits at once.
-if (process.argv.includes('--uninstall')) { try { require('./uninstall').cleanup(os.homedir()); } catch {} process.exit(0); }
+if (process.argv.includes('--uninstall')) { try { require('./uninstall').cleanup(os.homedir(), new Date(), CODEX_DIR); } catch {} process.exit(0); }
 if (!app.requestSingleInstanceLock() || process.argv.includes('--quit')) process.exit(0); // --quit with no copy running: nothing to do
 // errors and crashes to userData/loupe.log (capped), so a failure can be traced; nothing leaves the PC
 const crash = store.logger(path.join(app.getPath('userData'), 'loupe.log'));
@@ -94,7 +98,7 @@ function push() {
   for (const [req, p] of pending) if (!shown.has(req)) { pending.delete(req); p.sock.end('null\n'); }
   for (const s of sessions.values()) if (s.ask && s.ask.req && !pending.has(s.ask.req)) s.ask.req = undefined;
   if (claudeFront !== sentFront) { sentFront = claudeFront; win.webContents.send('front', claudeFront); }
-  const list = view(sessions), json = JSON.stringify(list), now = Date.now();
+  const list = view(sessions, Date.now(), mainAgent), json = JSON.stringify(list), now = Date.now();
   if (json === sentState && now - sentAt < 30e3) return;
   sentState = json; sentAt = now;
   win.webContents.send('state', list);
@@ -203,7 +207,11 @@ function listen() {
         if (process.env.LOUPE_SNAP) console.log('session pid', s.name, ev.orb_ppid, '->', s.pid);
       }
       if (s && ev.transcript_path && (s.title === undefined || ev.hook_event_name === 'UserPromptSubmit')) readTitle(s, ev.transcript_path);
-      if (ev.session_id !== TEST) {
+      if (ev.orb_agent === 'codex') {
+        const first = !codexSeen;
+        codexSeen = Date.now(); codexName = s ? s.title || s.name : codexName;
+        if (first) menu();
+      } else if (ev.session_id !== TEST) {
         lastEvent = Date.now(); lastName = s ? s.title || s.name : lastName;
         // the tray line shows the time to the minute and the session: rebuild only when that changes
         const k = `${hhmm(lastEvent)} ${lastName}`;
@@ -235,10 +243,23 @@ function findNode() {
   } catch { nodeInfo = { path: '', version: '' }; }
   return nodeInfo;
 }
-function readSettings() {
-  try { return { settings: JSON.parse(fs.readFileSync(SETTINGS, 'utf8')), bad: '' }; }
+function readJson(file) {
+  try { return { settings: JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')), bad: '' }; }
   catch (e) { return { settings: {}, bad: e.code === 'ENOENT' ? '' : e.message }; }
 }
+const readSettings = () => readJson(SETTINGS);
+// Codex: absent (no ~/.codex), none, broken, waiting (hooks set, no Codex event since launch) or ok
+function codexState() {
+  if (!fs.existsSync(CODEX_DIR)) return { state: 'absent', problem: '' };
+  const { settings, bad } = readJson(CODEX), r = hooks.codex.check(settings, RELAY);
+  if (bad) return { state: 'broken', problem: "hooks.json can't be read." };
+  if (r.ok) return { state: codexSeen ? 'ok' : 'waiting', problem: '' };
+  const some = r.events.some(e => e.count) || r.stale.length;
+  return { state: some ? 'broken' : 'none', problem: some ? 'Some LOUPE hooks are missing or old.' : '' };
+}
+const codexLine = st => ({ absent: 'Not found', none: 'Not linked', broken: 'Link needs repair',
+  waiting: 'Linked · waiting for a Codex session', ok: `Linked · ${hhmm(codexSeen)}${codexName ? `, ${codexName}` : ''}` }[st]);
+const codexLinked = st => st === 'ok' || st === 'waiting';
 // none: no LOUPE hooks. broken: some are wrong, or settings.json or the relay. node: no node. waiting: all set,
 // nothing arrived since launch. ok: events arrive. problem: the one line the island shows.
 function linkState() {
@@ -249,13 +270,14 @@ function linkState() {
     : r.coucou.length ? 'Coucou hooks are still there.' : '';
   const state = !nodeInfo.version ? 'node' : problem ? (bad || r.events.some(e => e.count) || r.stale.length ? 'broken' : 'none')
     : lastEvent ? 'ok' : 'waiting';
+  if (state === 'none' && codexLinked(codexState().state)) return { state: 'off', problem: '' }; // a Codex-only PC: nothing to fix
   return { state, problem };
 }
 const BAD = ['none', 'broken', 'node'];
 const hhmm = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 let linkKey = '';
 function linkLine(state) {
-  return { none: 'Claude not linked', broken: 'Claude link needs repair', node: 'Node.js not found',
+  return { none: 'Claude not linked', off: 'Not linked', broken: 'Claude link needs repair', node: 'Node.js not found',
     waiting: 'Linked · waiting for a session', ok: `Linked · ${hhmm(lastEvent)}${lastName ? `, ${lastName}` : ''}` }[state];
 }
 
@@ -310,6 +332,34 @@ async function linkOnce() {
       : `The test event did not reach LOUPE through ${nodeInfo.path} and ${RELAY.replace(/\\/g, '/')}. Link details has the full check.`,
     buttons: ok ? ['OK'] : ['Link details', 'Close'], defaultId: 0, cancelId: ok ? 0 : 1 });
   if (!ok && response === 0) hookCheck();
+}
+
+// Codex Link / Repair (off: Unlink): backup, only LOUPE's hooks swapped, atomic write. No test event: Codex runs a new
+// hook only after you trust it, so "Linked" turns to a time once a real Codex event arrives.
+// Claude Unlink: the same backup and write, without the relay hooks.
+function writeHooks(file, out) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak-loupe-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+  store.prune(path.dirname(file), `${path.basename(file)}.bak-loupe-`, 3);
+  if (!store.save(file, JSON.stringify(out, null, 2) + '\n')) throw new Error(`can't write ${file}`);
+}
+async function linkAgent(agent, off) {
+  const file = agent === 'codex' ? CODEX : SETTINGS, A = agent === 'codex' ? hooks.codex : hooks.claude;
+  if (!off && !findNode().version) {
+    const { response } = await popups.ask({ type: 'warning', message: 'Node.js not found',
+      detail: "Codex runs LOUPE's hooks with node. Install Node.js, then link Codex again.", buttons: ['Get Node.js', 'Close'], defaultId: 0, cancelId: 1 });
+    if (response === 0) getNode();
+    return;
+  }
+  const { settings, bad } = readJson(file);
+  if (bad) return popups.ask({ type: 'error', message: `${path.basename(file)} can't be read`, detail: 'Fix the file, then try again.', box: `${file}\n${bad}`, mono: true });
+  try { writeHooks(file, off ? A.remove(settings) : A.fix(settings, RELAY, MAC && nodeInfo.path ? nodeInfo.path : 'node')); }
+  catch (e) { return popups.ask({ type: 'error', message: off ? 'Unlink failed' : 'Link failed', box: e.message, mono: true }); }
+  if (off && agent === 'codex') codexSeen = 0;
+  if (off && agent === 'claude') lastEvent = 0;
+  menu();
+  if (!off) popups.ask({ type: 'info', message: 'Codex is linked',
+    detail: 'Codex asks you to trust new hooks once. In the Codex app open Settings > Hooks, or type /hooks in the CLI, and trust LOUPE. New Codex sessions show on the island after that.', buttons: ['OK'] });
 }
 
 function hookCheck(autoFix, onlyIfBad) {
@@ -516,6 +566,7 @@ app.whenReady().then(() => {
   // settings are saved to userData/config.json
   const cfgPath = path.join(app.getPath('userData'), 'config.json');
   const cfg = store.load(cfgPath, { closeDelay: 5000, sound: true, volume: 0.7, goo: true });
+  mainAgent = cfg.mainAgent === 'codex' ? 'codex' : 'claude';
   // first run: one window instead of the old native asks (Start with Windows, Link Claude, Processes). Shown once:
   // only where those asks would have shown, and marked seen the moment it opens.
   const needsSetup = () => !cfg.setupSeen && ((app.isPackaged && !cfg.loginSet) || (!cfg.linkAsked && BAD.includes(linkState().state)));
@@ -750,10 +801,11 @@ app.whenReady().then(() => {
     return { mac: MAC, packaged: app.isPackaged, version: app.getVersion(), ready, hush: !!hush,
       login: app.isPackaged ? app.getLoginItemSettings().openAtLogin : null,
       link: { state: L.state, line: linkLine(L.state), problem: L.problem },
+      codex: (C => ({ state: C.state, line: codexLine(C.state), problem: C.problem }))(codexState()),
       cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, procs: !!cfg.procs, sound: !!cfg.sound,
         goo: !!cfg.goo, hush: !!cfg.hush, where: cfg.where || 'top', glass: cfg.glass || 'dark', size: cfg.size || 'normal',
         closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0), dictate: !!cfg.dictate,
-        dictKey: cfg.dictKey || 'rctrl', dictMode: cfg.dictMode || 'toggle' },
+        dictKey: cfg.dictKey || 'rctrl', dictMode: cfg.dictMode || 'toggle', mainAgent },
       dict: dict ? (st => ({ whisper: st.whisper && path.basename(st.whisper.model), keys: st.keys, game: st.game, pasteLastOk: st.pasteLastOk }))(dict.state()) : null };
   };
   function sendSetup() { if (setupWin && !setupWin.isDestroyed()) setupWin.webContents.send('setup', setupState()); }
@@ -789,6 +841,7 @@ app.whenReady().then(() => {
       if (k === 'dictate' && dict) { if (v) dict.enable(); else dict.disable(); }
       if (!['answerQuestions', 'answerOnIsland', 'hush', 'dictate', 'dictKey', 'dictMode'].includes(k)) sendCfg();
       if (k === 'procs') procsTick(true);
+      if (k === 'mainAgent') { mainAgent = v; push(); }
     }
     menu();
   }
@@ -796,6 +849,9 @@ app.whenReady().then(() => {
     if (!fromSetup(e)) return null;
     if (a === 'link') { if (linkState().state === 'node') getNode(); else link(); } // link() shows its result, then menu() repaints here
     else if (a === 'details') hookCheck();
+    else if (a === 'link-codex') linkAgent('codex');
+    else if (a === 'unlink-codex') linkAgent('codex', true);
+    else if (a === 'unlink-claude') linkAgent('claude', true);
     else if (a === 'whisper' && dict) await pickWhisper();
     else if (a === 'reset' && !MAC) { cfg.dx = 0; saveCfg(); place(); menu(); }
     else if (a === 'updates') { if (ready) install(); else if (app.isPackaged) checkUpdates(true); }
@@ -811,7 +867,7 @@ app.whenReady().then(() => {
   let flyH = 0, flyPending = false;
   const flyState = () => {
     const L = linkState(), bad = BAD.includes(L.state);
-    const rows = view(sessions).filter(s => s.state !== 'idle').slice(0, 6).map(s => ({ id: s.id, state: s.state,
+    const rows = view(sessions, Date.now(), mainAgent).filter(s => s.state !== 'idle').slice(0, 6).map(s => ({ id: s.id, state: s.state,
       name: s.title || [s.name, s.wt].filter(Boolean).join(' › '),
       step: s.state === 'work' ? (s.line && s.line.row) || 'working' : STEP[s.state] || s.state }));
     // the mark: the most urgent session, as on the island; a bad link reads like a needs-you

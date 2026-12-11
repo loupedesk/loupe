@@ -39,7 +39,7 @@ function launch({ cfg = {}, env: extra = {} } = {}) {
   // hooks already set and the first-run choices made, so no dialog opens
   fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify(hooks.fix({}, path.join(home, '.loupe', 'relay.js'))));
   fs.writeFileSync(path.join(userData, 'config.json'), JSON.stringify({ procsAsked: true, loginSet: true, ...cfg }));
-  const env = { ...process.env, USERPROFILE: home, HOME: home, APPDATA: appdata, LOCALAPPDATA: path.join(home, 'AppData', 'Local'), LOUPE_USERDATA: userData, ...extra };
+  const env = { ...process.env, USERPROFILE: home, HOME: home, CODEX_HOME: path.join(home, '.codex'), APPDATA: appdata, LOCALAPPDATA: path.join(home, 'AppData', 'Local'), LOUPE_USERDATA: userData, ...extra };
   const electron = process.env.LOUPE_EXE || require('electron'), args = process.env.LOUPE_EXE ? [] : [ROOT];
   const t0 = Date.now();
   const proc = spawn(electron, args, { env, stdio: 'ignore' });

@@ -1,10 +1,11 @@
-// Session state from Claude Code hook events. Pure, no Electron.
+// Session state from Claude Code and Codex hook events (relay.js tags each with orb_agent). Pure, no Electron.
 const base = p => p.split(/[\\/]/).filter(Boolean).pop() || ''; // either separator, so it reads Windows paths on a Mac too
 
 const STEP = {
   Read: 'read', Glob: 'read', Grep: 'read', WebFetch: 'read', WebSearch: 'read',
   Edit: 'edit', Write: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit',
   Bash: 'run', PowerShell: 'run',
+  apply_patch: 'edit', // Codex
 };
 const RANK = { need: 0, err: 1, work: 2, think: 3, ready: 4, done: 5, idle: 6 };
 const DONE_MS = 5000;
@@ -14,6 +15,8 @@ const MAX_SESSIONS = 200; // far more than anyone runs; past it the least recent
 
 function detail(ev) {
   const i = ev.tool_input || {};
+  // Codex's apply_patch sends the whole patch as its command: keep only the first file it touches
+  if (ev.tool_name === 'apply_patch') return (String(i.command || '').match(/\*\*\* (?:Update|Add|Delete) File: (.+)/) || [])[1] || '';
   return i.command || i.file_path || i.pattern || i.url || '';
 }
 
@@ -86,7 +89,9 @@ function apply(map, ev) {
   const [root, wt] = (ev.cwd || '').split(/[\\/]\.claude[\\/]worktrees[\\/]/);
   s.name = base(root) || s.name || 'session';
   s.cwd = ev.cwd || s.cwd || ''; // Processes: a leftover running from a working session's folder is still in use (#16)
-  s.wt = wt ? base(wt) : '';  s.desktop = ev.orb_entry === 'claude-desktop';
+  s.agent = ev.orb_agent || s.agent || 'claude';
+  // Claude terminal sessions fold away; Codex app and CLI sessions can't be told apart, so all of them show
+  s.wt = wt ? base(wt) : '';  s.desktop = ev.orb_entry === 'claude-desktop' || s.agent === 'codex';
   s.host = ev.orb_host || s.host || '';
   s.ts = ev.orb_ts || Date.now();
 
@@ -142,15 +147,17 @@ function settle(map, req) {
 // hook output for an answer from the island. null = no decision, Claude Code asks in the app. Fails closed: only an
 // explicit Allow or Always allows; anything else (a bug, a stray value) goes back to the thread (SEC-5).
 function reply(ev, choice) {
+  const codex = ev.orb_agent === 'codex';
   if (ev.hook_event_name === 'PermissionRequest') {
     const decision =
       choice === 'deny' ? { behavior: 'deny', message: 'Denied from LOUPE' } :
-      choice === 'always' && ev.permission_suggestions ? { behavior: 'allow', updatedPermissions: ev.permission_suggestions } :
+      // Codex fails closed on updatedPermissions: Always is a plain allow there
+      choice === 'always' && ev.permission_suggestions && !codex ? { behavior: 'allow', updatedPermissions: ev.permission_suggestions } :
       choice === 'allow' || choice === 'always' ? { behavior: 'allow' } : null;
     return decision && { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } };
   }
-  // AskUserQuestion: choice = { "question text": "label" or "a, b" }
-  if (!choice || typeof choice !== 'object' || Array.isArray(choice) || !Object.values(choice).every(v => typeof v === 'string')) return null;
+  // AskUserQuestion: choice = { "question text": "label" or "a, b" }. Codex has no question tool.
+  if (codex || !choice || typeof choice !== 'object' || Array.isArray(choice) || !Object.values(choice).every(v => typeof v === 'string')) return null;
   return {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
@@ -160,13 +167,14 @@ function reply(ev, choice) {
   };
 }
 
-// done fades to idle, stale drop. Returns sorted list for the UI: needs-you and working first, then latest.
-function view(map, now = Date.now()) {
+// done fades to idle, stale drop. Returns sorted list for the UI: needs-you and working first, the main agent's
+// sessions ahead of the others in each state, then latest.
+function view(map, now = Date.now(), main = 'claude') {
   for (const s of map.values()) {
     if (s.state === 'done' && now - s.doneAt > DONE_MS) s.state = 'idle';
     if (now - s.ts > (s.id === TEST_ID ? TEST_MS : STALE_MS)) map.delete(s.id);
   }
-  return [...map.values()].sort((a, b) => RANK[a.state] - RANK[b.state] || b.ts - a.ts);
+  return [...map.values()].sort((a, b) => RANK[a.state] - RANK[b.state] || (b.agent === main) - (a.agent === main) || b.ts - a.ts);
 }
 
 // the newest agent-name title in a transcript of `size` bytes, read through read(pos, len). Transcripts reach hundreds
@@ -270,5 +278,22 @@ if (require.main === module) {
 
   e('Stop'); assert.equal(view(m, Date.now() + 6000).find(s => s.id === 'a').state, 'idle');
   e('SessionEnd'); assert.ok(!m.has('a'));
+  // Codex: shown like an app session, apply_patch reads as an edit of its file, Always never sends updatedPermissions
+  const cx = { session_id: 'x', cwd: 'C:\\P\\KURIO', orb_agent: 'codex', orb_entry: 'codex' };
+  apply(m, { ...cx, hook_event_name: 'UserPromptSubmit' });
+  assert.equal(m.get('x').agent, 'codex'); assert.equal(m.get('x').desktop, true);
+  apply(m, { ...cx, hook_event_name: 'PreToolUse', tool_name: 'apply_patch', tool_input: { command: '*** Begin Patch\n*** Update File: src/kurio/app.py\n@@\n-a\n+b\n*** End Patch' } });
+  assert.equal(m.get('x').detail, 'src/kurio/app.py'); assert.equal(m.get('x').line.row, 'editing code');
+  const cperm = { ...cx, hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'rm -rf build' }, permission_suggestions: [{}] };
+  assert.deepEqual(reply(cperm, 'always').hookSpecificOutput.decision, { behavior: 'allow' });
+  assert.equal(reply(cperm, 'deny').hookSpecificOutput.decision.behavior, 'deny');
+  assert.equal(reply({ ...cx, hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion' }, { q: 'a' }), null);
+  apply(m, { session_id: 'u', cwd: '/U', hook_event_name: 'Stop' }); assert.equal(m.get('u').agent, 'claude'); // untagged events are Claude's
+  // the main agent's sessions go first within a state
+  const mm = new Map();
+  apply(mm, { session_id: 'c1', cwd: '/A', hook_event_name: 'UserPromptSubmit', orb_ts: 2 });
+  apply(mm, { ...cx, session_id: 'x1', hook_event_name: 'UserPromptSubmit', orb_ts: 1 });
+  assert.deepEqual(view(mm, 3).map(s => s.id), ['c1', 'x1']);
+  assert.deepEqual(view(mm, 3, 'codex').map(s => s.id), ['x1', 'c1']);
   console.log('sessions ok');
 }

@@ -2,6 +2,13 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.16 (2026-12-11, pre-release)
+
+- LOUPE can show Codex sessions as well as Claude Code ones. The welcome window's first step is now Link your agents, with a card for each, and Settings has the same cards under Agents. Link Codex adds LOUPE's hooks to `~/.codex/hooks.json` (backup first, other hooks stay); Codex asks you to trust them once.
+- With both linked, pick a Main agent: its sessions sort first. Island rows get a small mark for each agent while Codex sessions are on it.
+- Codex approvals show as cards. Allow and Deny work from LOUPE; Always is a plain Allow for Codex.
+- Uninstalling LOUPE takes its hooks out of Codex's file too.
+
 ## 0.3.12 (2026-12-11)
 
 - Mac: LOUPE updates itself, like on Windows. It downloads the new version in the background, checks its signature, and asks "LOUPE x is ready" with Restart to update or Later. No more downloading the zip by hand. Updating to 0.3.12 itself is the last manual download.

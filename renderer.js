@@ -67,14 +67,20 @@ const active = s => s.state === 'need' || s.state === 'work' || s.state === 'thi
 
 // --- session list: one keyed cell per active thread, its name on top and what it's doing under it, reordered in place
 const title = s => s.title || [s.name, s.wt].filter(Boolean).join(' › ');
+// which agent a row belongs to, shown only while Codex sessions are in the list. Generic glyphs, no company logos.
+const AGENT = {
+  claude: '<svg class="i" viewBox="0 0 16 16"><path d="M8 2.5v11M2.5 8h11M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg>',
+  codex: '<svg class="i" viewBox="0 0 16 16"><path d="M3 4.5 6.5 8 3 11.5M8.5 12h4.5"/></svg>',
+};
 function sync(list) {
+  const marks = list.some(s => s.agent === 'codex');
   const live = new Set(list.map(s => s.id));
   for (const [k, r] of rows) if (!live.has(k)) { r.remove(); rows.delete(k); }
   list.forEach((s, i) => {
     let r = rows.get(s.id);
     if (!r) {
       r = document.createElement('div');
-      r.innerHTML = '<div class="top"><span class="n"></span><span class="bg"></span></div><div class="v"></div>';
+      r.innerHTML = '<div class="top"><span class="ag"></span><span class="n"></span><span class="bg"></span></div><div class="v"></div>';
       rows.set(s.id, r);
     }
     r.onclick = () => { if (!dragged) window.loupe.open(s.id); };
@@ -82,6 +88,8 @@ function sync(list) {
     if (r !== want) sess.insertBefore(r, want || more);
     r.className = 'r' + (s.state === 'need' ? ' need' : s.state === 'ready' ? ' new' : active(s) ? '' : ' quiet')
       + (!active(s) && s.state !== 'ready' && !(i && !active(list[i - 1]) && list[i - 1].state !== 'ready') ? ' first' : '') + (s.desktop ? '' : ' term') + (s.host ? ' go' : '');
+    const ag = r.querySelector('.ag'), want2 = marks ? s.agent || 'claude' : '';
+    if (ag.dataset.a !== want2) { ag.dataset.a = want2; ag.innerHTML = AGENT[want2] || ''; ag.title = want2 === 'codex' ? 'Codex' : want2 ? 'Claude Code' : ''; }
     r.querySelector('.n').textContent = r.title = title(s);
     say(r.querySelector('.v'), verb(s));
     const bg = bgCount(s.id);
@@ -237,8 +245,10 @@ function renderAsk(s, waiting) {
   }
   who.append(el('span', 'sp'), el('span', 'wait', waiting > 0 ? `+${waiting} waiting` : ''));
   // In Claude: a labelled pill left of the answer buttons. Hands a held ask back to the thread, then opens the session.
-  const inApp = btn('', 'go', () => { if (a.req) send('app'); window.loupe.open(s.id); });
-  inApp.innerHTML = '<svg class="i"><use href="#out"/></svg>In Claude';
+  // Codex: LOUPE can't open a Codex session yet, so In Codex hands the ask back and closes the card
+  const codex = s.agent === 'codex';
+  const inApp = btn('', 'go', () => { if (a.req) send('app'); if (codex) { dismissed.add(key); shown = null; render(last); } else window.loupe.open(s.id); });
+  inApp.innerHTML = `<svg class="i"><use href="#out"/></svg>${codex ? 'In Codex' : 'In Claude'}`;
   // ×: close the card here. A held ask goes back to Claude Code, which then asks in the thread
   const close = el('button', 'link');
   close.title = 'Dismiss';
