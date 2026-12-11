@@ -559,7 +559,7 @@ app.whenReady().then(() => {
     if (hush.state().phase !== 'running') return void hush.quit();
     e.preventDefault(); hush.quit().then(() => app.quit());
   });
-  // Dictation (Windows): off by default, Settings > Dictation. dictate.js runs the keys, Whisper and the paste.
+  // Dictation (Windows): off by default, tray > Dictation. dictate.js runs the keys, Whisper and the paste.
   const dict = MAC ? null : require('./dictate').create({ win, cfg, saveCfg, dir: app.getPath('userData'),
     frontExe: () => frontExe(), log: m => crash('dictation', m),
     gameOn: () => { const m = parentsOf(); return !!m && [...m.values()].some(p => /^r5apex/i.test(p.exe)); } });

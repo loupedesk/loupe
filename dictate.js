@@ -1,15 +1,17 @@
 // Dictation (Windows): hold Left Ctrl + Left Alt, talk, let go. The island records (renderer), local Whisper
 // (whisper.cpp CLI) turns it into text, dictate-text.js cleans it with rules, and it pastes into the app in front.
-// Nothing leaves the PC. Double tap the keys for hands-free (tap again to stop); Esc cancels. Off by default; the
+// Nothing leaves the PC. Double tap the keys for hands-free (tap again to stop); Esc cancels. Off by default (tray > Dictation); the
 // key watch runs only while it is on, and stands down while Apex runs (EAC watches synthetic input).
 const { execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { clipboard, globalShortcut, ClipboardItem } = require('electron');
+const { app, clipboard, globalShortcut, ClipboardItem } = require('electron');
 const { clean, styleOf, NAME } = require('./dictate-text');
 
 const VK = { LCTRL: 0xa2, LALT: 0xa4, CTRL: 0x11, ALT: 0x12, ESC: 0x1b, V: 0x56, RETURN: 0x0d, MASK: 0xe8 };
+// keys that can sit under a hold: mouse buttons, Shift/Ctrl/Alt (both sides), Win, the 0xE8 mask key
+const MODS = new Set([1, 2, 4, 5, 6, 0x10, 0x11, 0x12, 0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0x5b, 0x5c, 0xe8]);
 const POLL = 25, TAP = 300, DOUBLE = 400, KEEP = 200;
 const MODEL_PICK = ['ggml-small.en-q5_1.bin', 'ggml-small.en.bin', 'ggml-base.en-q5_1.bin', 'ggml-base.en.bin']; // fast enough on a CPU
 
@@ -43,8 +45,8 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
 
   let timer = null, phase = 'idle', exe = '', heldAt = 0, lastTapEnd = 0, chord = false, locked = false, gameTimer = null, game = false;
   const send = m => { if (!win.isDestroyed()) win.webContents.send('dict', m); };
-  // the folder picked in the tray, else LOUPE's own data folder, else D:/whisper (where Julian's copy lives)
-  const whisper = () => [cfg.whisperDir, path.join(dir, 'whisper'), 'D:/whisper'].reduce((w, d) => w || findWhisper(d), null);
+  // the folder picked in the tray, else a whisper folder in LOUPE's own data folder
+  const whisper = () => [cfg.whisperDir, path.join(dir, 'whisper')].reduce((w, d) => w || findWhisper(d), null);
 
   function start(lock) {
     exe = path.basename(frontExe() || '');
@@ -52,13 +54,21 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
     tap(VK.MASK); // a no-op key while Alt is down, so letting go of Alt doesn't open the front app's menu bar
     send({ cmd: 'start', tag: NAME[styleOf(exe)], locked: lock });
   }
-  const stop = () => { if (phase === 'rec') { phase = 'wait'; send({ cmd: 'stop' }); } };
+  let waitTimer = null;
+  const stop = () => {
+    if (phase !== 'rec') return;
+    phase = 'wait'; send({ cmd: 'stop' });
+    clearTimeout(waitTimer); // the island never answered (reloaded, crashed): don't stay stuck
+    waitTimer = setTimeout(() => { if (phase === 'wait') { phase = 'idle'; send({ phase: 'error', text: 'no recording' }); } }, 15e3);
+  };
   const cancel = () => { if (phase === 'rec') { phase = 'idle'; send({ cmd: 'cancel' }); } };
 
   // the keys: hold both to talk, a quick double tap locks hands-free, Esc cancels
   function poll() {
     const both = down(VK.LCTRL) && down(VK.LALT), now = Date.now();
     if (phase === 'rec' && down(VK.ESC)) return cancel();
+    // another key with the hold: a Ctrl+Alt+key shortcut (ZLEEP's Ctrl+Alt+B, Photoshop), not dictation
+    if (phase === 'rec' && !locked && chord) for (let vk = 8; vk < 0xff; vk++) if (!MODS.has(vk) && down(vk)) { phase = 'idle'; return send({ cmd: 'cancel', quiet: true }); }
     if (both && !chord) { // pressed
       chord = true; heldAt = now;
       if (phase === 'rec' && locked) return stop(); // hands-free: a tap stops
@@ -77,7 +87,7 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
   // paste through the clipboard, then put back what was there. Waits for Ctrl and Alt to be up so Ctrl+V stays Ctrl+V.
   async function paste(text, enter) {
     for (let i = 0; i < 40 && (down(VK.CTRL) || down(VK.ALT)); i++) await new Promise(r => setTimeout(r, 25));
-    let saved = [];
+    let saved = null;
     try { // Electron 45: async; copy every format out now, as new items (read()'s own can't be written back)
       saved = await Promise.all((await clipboard.read()).map(async it =>
         new ClipboardItem(Object.fromEntries(await Promise.all(it.types.map(async t => [t, await it.getType(t)]))))));
@@ -88,6 +98,7 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
     setTimeout(async () => {
       try {
         if (await clipboard.readText() !== text) return; // something else copied meanwhile: leave it
+        if (!saved) return; // the snapshot failed: leave the text rather than wipe what was there
         if (saved.length) await clipboard.write(saved); else clipboard.clear();
       } catch (e) { log('clipboard restore: ' + e.message); }
     }, 800);
@@ -104,9 +115,11 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
   // the renderer's recording: 16 kHz mono WAV bytes; heard = the level went past the noise floor at some point
   async function done({ bytes, secs, heard }) {
     if (phase !== 'wait') return;
-    if (process.env.LOUPE_DICT_WAV) { // dev: a WAV file stands in for the mic (source test runs)
+    if (process.env.LOUPE_DICT_WAV && !app.isPackaged) { // dev: a WAV file stands in for the mic (source test runs)
       bytes = fs.readFileSync(process.env.LOUPE_DICT_WAV); secs = (bytes.length - 44) / 32000; heard = true;
     }
+    clearTimeout(waitTimer);
+    if (!app.isPackaged) log(`dev: ${bytes.length} bytes, ${(+secs).toFixed(1)} s, heard ${heard}`);
     const w = whisper();
     if (!heard) { phase = 'idle'; return send({ phase: 'noaudio' }); }
     if (!w) { phase = 'idle'; return send({ phase: 'error', text: 'Whisper not found' }); }
