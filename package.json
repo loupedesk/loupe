@@ -1,7 +1,7 @@
 {
   "name": "loupe",
   "productName": "LOUPE",
-  "version": "0.3.15",
+  "version": "0.3.16",
   "private": true,
   "description": "Top-of-screen island for Claude Code sessions",
   "author": "Julian Gigola",
@@ -12,6 +12,8 @@
     "dist": "electron-builder --win nsis",
     "dist:mac": "sh mac/build.sh && electron-builder --mac",
     "release": "node scripts/draft-release.js && electron-builder --win nsis --publish always && node scripts/check-pack.js && node scripts/sign-release.js --upload && node scripts/publish-release.js && node scripts/sign-release.js --mac",
+    "release:pre": "node scripts/draft-release.js --prerelease && electron-builder --win nsis --publish always && node scripts/check-pack.js && node scripts/sign-release.js --upload && node scripts/publish-release.js --prerelease && node scripts/sign-release.js --mac",
+    "release:promote": "node scripts/publish-release.js --promote",
     "test": "node --test && node sessions.js && node hooks.js"
   },
   "build": {
