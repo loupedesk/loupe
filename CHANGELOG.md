@@ -2,6 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## Unreleased
+
+- A new orb: the LOUPE mark's three white dots. They breathe while Claude thinks, hop while it works, pulse cyan when a thread needs you, and turn dim with a red centre when one stops. No more lines between dots, and the centre dot is no longer cyan.
+
 ## 0.3.8 (2026-11-28)
 
 - With the Hush app installed too, LOUPE takes Hush in: its Hush row turns on by itself, and the Hush app (1.7.0 or later) closes its own tray icon within a few seconds. One tray icon covers both. Turn off Hush in the tray keeps it off.

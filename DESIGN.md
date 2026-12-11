@@ -9,10 +9,10 @@
   - Text `#ececec`, muted `#a6a6ac`, faint `#939399` (lifted 2026-11-24 to pass 4.5:1 over a white desktop, `node scripts/checks.js UX-2`), danger `#9a4a4a` (deny and errors, added 2026-11-20).
 - **Type:** Segoe UI Variable 13/1.4 body (system-ui / -apple-system in the notch); row names 12.5/500; questions 13.5/500 at 1.35. Cascadia Mono 10 to 12 for code and meta, as one `--mono` variable.
 - **Layout:** Open panel 404 px. Bottom corners 16 collapsed, 18 open; tile 14; rows and options 9; code 8; pills 999. Session grid 2 columns, gap 2. No borders, no shadows, no backdrop blur (a transparent window cannot blur the desktop). Gooey SVG filter on the orb.
-- **Motion:** Web Animations plus a canvas orb at 30 fps. Ease `cubic-bezier(.32,.72,0,1)`. Panel open 520 ms, close 440 ms; content fades in 420 ms after 110 ms from translateY(-4px) scale(.98), fades out 120 ms first on close. Goo drop 640/700 ms. Reduced motion: orb still, fold snaps, panel morph skipped.
+- **Motion:** Web Animations plus a canvas orb (`orb.js`, three dots, no lines) at 30 fps. Ease `cubic-bezier(.32,.72,0,1)`. Panel open 520 ms, close 440 ms; content fades in 420 ms after 110 ms from translateY(-4px) scale(.98), fades out 120 ms first on close. Goo drop 640/700 ms. Reduced motion: orb still, fold snaps, panel morph skipped.
 - **References:**
   - `mock.html`, `mock-dock.html`, `orb-mock.html`.
-  - thinking-orbs (MIT): the dotted orb.
+  - `orb.js`: the mark's three white dots, picked in `mock-dictation.html` (2026-12-10). thinking-orbs retired.
 - **Never:** Long text. A second accent. Glow. Cyan for anything other than needs-you and the primary action. Taking focus.
 
 ## Tokens
@@ -41,3 +41,4 @@ One line each, checked on every mock and build:
 - Processes rows are one line (28 to 32 px, mouse only, Julian asked for a compact panel 2026-11-21); keep lists to one line per item and open details on click.
 - A bad Claude link (not linked, needs repair, no node) shows on the island like a needs-you: cyan words, still orb, stays visible. A working link shows only in the tray's first line (2026-11-28).
 - Nothing animates or polls while idle unless it shows: state is sent only when it changes, background checks only while their feature is on.
+- The LOUPE mark (idle orb) is three white dots, no cyan middle dot (2026-12-10).

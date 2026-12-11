@@ -29,6 +29,7 @@
       "ipc.js",
       "preload.js",
       "renderer.js",
+      "orb.js",
       "sessions.js",
       "hooks.js",
       "uninstall.js",
@@ -93,8 +94,7 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
-    "koffi": "^3.3.8",
-    "thinking-orbs": "^0.3.2"
+    "koffi": "^3.3.8"
   },
   "allowScripts": {
     "electron@45.4.1": true,

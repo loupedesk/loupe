@@ -1,5 +1,5 @@
-// One dotted orb (thinking-orbs engine, MIT) shows the most urgent session. The list under it is plain text.
-import { resolvePreset, MODE_FRAMES } from './node_modules/thinking-orbs/dist/engine.es.js';
+// One orb (orb.js: the mark's three dots) shows the most urgent session. The list under it is plain text.
+import { INK, markDots, paintDot, blendDots } from './orb.js';
 
 let claudeFront = false; // Claude's window is in front (main.js): no "needs you" sound, no panel popping open
 window.loupe.onFront(on => { claudeFront = on; });
@@ -22,17 +22,14 @@ if (notch) {
   r.style.setProperty('--notch-h', h + 'px');
 }
 
-const INK = { white: [236, 236, 236], cyan: [95, 195, 211], dim: [78, 78, 84] };
-
 function look(s) {
   switch (s && s.state) {
-    case 'need': return { anim: 'listening', ink: 'cyan' };
-    case 'work': return { anim: 'working', ink: 'white' }; // one look for every call: a shape per call was distracting
-    case 'think': return { anim: 'breathing', ink: 'white' };
-    case 'done': return { anim: 'breathing', ink: 'white', still: true };
-    // stopped: the searching globe, frozen and with its scan sweep switched off
-    case 'err': return { anim: 'searching', ink: 'white', still: true, opts: { scanMul: 0 } };
-    default: return { anim: 'breathing', ink: 'dim', still: true, logo: true }; // nothing going on: the orb folds into the LOUPE mark
+    case 'need': return { s: 'need' };
+    case 'work': return { s: 'work' }; // one look for every call: a shape per call was distracting
+    case 'think': return { s: 'think' };
+    case 'done': return { s: 'done', still: true };
+    case 'err': return { s: 'err', still: true }; // stopped: dim dots, red centre
+    default: return { s: 'idle', drift: true }; // nothing going on: the LOUPE mark, three white dots
   }
 }
 
@@ -53,13 +50,13 @@ const ago = ts => {
   return m < 1 ? 'now' : m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
 };
 
-// --- orb drawing: the engine returns z-sorted dots with `white` as paper ink; on black we mirror it
+// --- orb drawing: orb.js gives three dots per state in a 20-unit box
 const dpr = Math.min(2, devicePixelRatio || 1);
 orbs.forEach(c => {
-  const size = +c.dataset.size, px = +c.dataset.px;
+  const px = +c.dataset.px;
   c.width = c.height = px * dpr;
   c.style.width = c.style.height = px + 'px';
-  c._k = (px * dpr) / size;
+  c._k = (px * dpr) / 20;
   c._ctx = c.getContext('2d');
 });
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
@@ -69,70 +66,26 @@ function say(el, t) {
   el.textContent = t;
   if (!reduce.matches && getComputedStyle(el).opacity !== '0') el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: 'ease-out' });
 }
-// #5 #6 #11: a new mode morphs in over BLEND and holds at least HOLD, so quick tool hops read as one movement.
-// Waking from idle, the mark unfolds and the speed eases up from rest over EASE_IN. Needs-you pulses at WAIT speed.
-// Idle, the mark drifts a fraction of a pixel. Values picked in the issue mock (2026-11-21).
-const BLEND = 400, HOLD = 600, EASE_IN = 900, WAIT = 0.45, DRIFT = 0.5;
-let cur = look(null), rgb = [...INK.dim];
-let from = null, blendAt = 0, next = null, switchedAt = -1e9, rate = 1, clock = 0;
-let fold = 1, foldTo = 1; // 0 = orb, 1 = LOUPE mark (three dots, cyan centre, as in logo/icons.mjs)
-const MARK = [INK.white, INK.cyan, INK.white];
-const key = l => [l.anim, l.ink, !!l.still, !!l.logo].join();
+// #5 #6: a new state blends in over BLEND and holds at least HOLD, so quick tool hops read as one movement.
+// Waking from idle, the speed eases up from rest over EASE_IN. Idle, the mark sways a fraction of a unit.
+// Values picked in the issue mock (2026-11-21).
+const BLEND = 400, HOLD = 600, EASE_IN = 900, DRIFT = 0.5;
+let cur = look(null), from = null, blendAt = 0, next = null, switchedAt = -1e9, rate = 1, clock = 0;
+let cols = markDots('idle').map(d => [...INK[d.ink]]); // each dot's colour, eased toward its state's ink
+const key = l => [l.s, !!l.still].join();
 function setLook(l) { if (key(l) !== key(next || cur)) { next = l; kick(); } }
 
-const frameOf = (l, size, t) => {
-  const { mode, speed, opts } = resolvePreset(l.anim, size);
-  return MODE_FRAMES[mode](size, t * speed, l.opts ? { ...opts, ...l.opts } : opts);
-};
 function draw(c, t, w, now) {
-  const size = +c.dataset.size;
-  const fb = frameOf(cur, size, t), fa = from ? frameOf(from, size, t) : null;
-  const [r, g, b] = rgb.map(Math.round), ctx = c._ctx;
-  const m = fold * fold * (3 - 2 * fold); // smoothstep
-  const s = Math.max(0, (m - 0.6) / 0.4); // solid mark fades in over the last 40%
+  const opt = { drift: reduce.matches ? 0 : DRIFT, ts: now / 1000 }, ctx = c._ctx;
+  const B = markDots(cur.s, t, opt), dots = from ? blendDots(markDots(from.s, from.still || from.drift ? 0 : clock, opt), B, w) : B; // the old state keeps its own pose
   ctx.setTransform(c._k, 0, 0, c._k, 0, 0);
-  ctx.clearRect(0, 0, size, size);
-  const lines = (f, k) => { for (const l of f.lines || []) {
-    ctx.strokeStyle = `rgba(${r},${g},${b},${(1 - l.white) * (l.a ?? 1) * k * (1 - m)})`;
-    ctx.lineWidth = l.w;
-    ctx.beginPath(); ctx.moveTo(l.x1, l.y1); ctx.lineTo(l.x2, l.y2); ctx.stroke();
-  } };
-  if (m < 1) { lines(fb, fa ? w : 1); if (fa) lines(fa, 1 - w); }
-  // blending: dots pair up by index and slide from the old mode's spot to the new one's; unpaired ones fade
-  const al = d => (1 - d.white) * (d.a ?? 1);
-  let dots = fb.dots;
-  if (fa) {
-    dots = [];
-    for (let i = 0; i < Math.max(fa.dots.length, fb.dots.length); i++) {
-      const p = fa.dots[i], q = fb.dots[i];
-      dots.push(p && q ? { x: p.x + (q.x - p.x) * w, y: p.y + (q.y - p.y) * w, r: p.r + (q.r - p.r) * w, al: al(p) * (1 - w) + al(q) * w }
-        : p ? { ...p, al: al(p) * (1 - w) } : { ...q, al: al(q) * w });
-    }
-  }
-  // each dot slides to the mark dot of its third, left to right, and takes that dot's size and color
-  const rank = new Map(dots.map((d, i) => [d, i]).sort((a, b) => a[0].x - b[0].x).map(([d], i) => [d, i]));
-  for (const d of dots) {
-    const k = Math.min(2, Math.floor(rank.get(d) * 3 / dots.length)), ink = MARK[k];
-    const a = d.al ?? al(d);
-    const x = d.x + (size / 2 + (k - 1) * size * 0.34 - d.x) * m, y = d.y + (size / 2 - d.y) * m;
-    const [cr, cg, cb] = [r, g, b].map((v, i) => Math.round(v + (ink[i] - v) * m));
-    ctx.fillStyle = `rgba(${cr},${cg},${cb},${a * (1 - s)})`;
-    ctx.beginPath(); ctx.arc(x, y, Math.max(0, d.r + (size * 0.14 - d.r) * m), 0, Math.PI * 2); ctx.fill();
-  }
-  // stacked translucent dots read muddy, so the last stretch hands over to three solid circles. Idle, they drift
-  // on their own slow cycles and the centre one breathes a little.
-  const drift = reduce.matches ? 0 : DRIFT, ts = now / 1000;
-  if (s > 0) MARK.forEach((ink, k) => {
-    const dy = drift * size * 0.035 * Math.sin(ts * 2 * Math.PI / 6 + k * 2.1);
-    const a = k === 1 ? 1 - drift * 0.25 * (0.5 + 0.5 * Math.sin(ts * 2 * Math.PI / 5)) : 1;
-    ctx.fillStyle = `rgba(${ink.join(',')},${s * a})`;
-    ctx.beginPath(); ctx.arc(size / 2 + (k - 1) * size * 0.34, size / 2 + dy, size * 0.14, 0, Math.PI * 2); ctx.fill();
-  });
+  ctx.clearRect(0, 0, 20, 20);
+  dots.forEach((d, i) => paintDot(ctx, d, cols[i]));
 }
 
-// frames run only while the orb moves, blends, eases or drifts; a still orb costs nothing between kicks.
-// Drifting alone runs at 5 fps (a sub-pixel drift: more fps cost CPU and GPU for nothing you can see), the rest at 30.
-// Drifting waits on a timer, not on every display refresh: skipped rAF ticks at 60-144 Hz were most of LOUPE's idle CPU.
+// frames run only while the orb moves, blends or eases; a still orb costs nothing between kicks.
+// The idle sway runs at 5 fps on a timer, not on every display refresh: skipped rAF ticks at 60-144 Hz were most
+// of LOUPE's idle CPU.
 let raf = 0, idle = 0, lastDraw = 0, slow = false;
 function frame(now) {
   raf = 0;
@@ -140,27 +93,22 @@ function frame(now) {
   const dt = Math.min(0.1, (now - lastDraw) / 1000);
   lastDraw = now;
   if (next && now - switchedAt >= HOLD) {
-    // blend between two dotted modes; to and from the mark, the fold does the morph
-    if (next.anim !== cur.anim && !cur.logo && !next.logo && !reduce.matches) { from = cur; blendAt = now; }
-    if (cur.logo && !next.logo) rate = 0; // waking from idle
+    if (!reduce.matches) { from = cur; blendAt = now; }
+    if (cur.drift && !next.drift) rate = 0; // waking from idle
     cur = next; next = null; switchedAt = now;
   }
   const w = from ? Math.min(1, (now - blendAt) / BLEND) : 1;
-  const want = INK[cur.ink];
-  rgb = rgb.map((v, i) => v + (want[i] - v) * 0.16); // ink eases to the new color over ~0.5 s at 30 fps
-  const settled = rgb.every((v, i) => Math.abs(v - want[i]) < 0.5);
-  if (settled) rgb = [...want];
-  foldTo = cur.logo ? 1 : 0;
-  const fstep = dt / (foldTo ? 0.6 : EASE_IN / 1000); // folds in 0.6 s, unfolds over EASE_IN
-  fold = reduce.matches ? foldTo : fold + Math.sign(foldTo - fold) * Math.min(Math.abs(foldTo - fold), fstep);
+  const want = markDots(cur.s).map(d => INK[d.ink]);
+  cols = cols.map((c, i) => c.map((v, j) => v + (want[i][j] - v) * 0.16)); // ink eases over ~0.5 s at 30 fps
+  const settled = cols.every((c, i) => c.every((v, j) => Math.abs(v - want[i][j]) < 0.5));
+  if (settled) cols = want.map(c => [...c]);
   rate = reduce.matches ? 1 : Math.min(1, rate + dt * 1000 / EASE_IN);
-  const folding = fold !== foldTo;
-  const still = (cur.still && !folding && !from) || reduce.matches;
-  if (!still) clock += dt * (cur.anim === 'listening' ? WAIT : 1) * rate * rate;
-  const drifting = cur.logo && !folding && !reduce.matches;
-  for (const c of orbs) if (c.offsetParent) draw(c, still ? 2 : clock, w * w * (3 - 2 * w), now); // hidden canvas: skip
+  const still = cur.still || cur.drift || reduce.matches; // the idle sway runs off the wall clock, not this one
+  if (!still) clock += dt * rate * rate;
+  const drifting = cur.drift && !reduce.matches;
+  for (const c of orbs) if (c.offsetParent) draw(c, still ? 0 : clock, w * w * (3 - 2 * w), now); // hidden canvas: skip
   if (w >= 1) from = null;
-  const busy = !still || !settled || folding || from || next;
+  const busy = !still || !settled || from || next;
   slow = !busy && drifting;
   if (busy) raf = requestAnimationFrame(frame);
   else if (drifting) idle = setTimeout(kick, 200);
@@ -225,11 +173,11 @@ function render(list) {
   // Claude in front: you answer there, so the panel doesn't pop open. The orb still shows "needs you".
   if (!closing) setOpen(hovered || (!claudeFront && (asking.length > 0 || list.some(s => s.state === 'need' && !s.ask))));
 
-  const lk = !head && linkOn() ? { anim: 'breathing', ink: 'cyan', still: true } : look(head);
+  const lk = !head && linkOn() ? { s: 'need', still: true } : look(head);
   setLook(lk);
   say(projEl, head ? [head.name, step(head)].filter(Boolean).join(' › ') : '');
   say(verbEl, head ? verb(head, notch ? 'ear' : 'pill') : linkOn() ? LINKWORD[linkBad.state] : '');
-  verbEl.classList.toggle('need', lk.ink === 'cyan');
+  verbEl.classList.toggle('need', lk.s === 'need');
 
   const calm = !act.length;
   // busy to calm: free the memory the busy panel used once it has settled, instead of minutes later (MEM-2)
