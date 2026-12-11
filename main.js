@@ -802,11 +802,10 @@ app.whenReady().then(() => {
       login: app.isPackaged ? app.getLoginItemSettings().openAtLogin : null,
       link: { state: L.state, line: linkLine(L.state), problem: L.problem },
       codex: (C => ({ state: C.state, line: codexLine(C.state), problem: C.problem }))(codexState()),
-      main: mainAgent,
       cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, procs: !!cfg.procs, sound: !!cfg.sound,
         goo: !!cfg.goo, hush: !!cfg.hush, where: cfg.where || 'top', glass: cfg.glass || 'dark', size: cfg.size || 'normal',
         closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0), dictate: !!cfg.dictate,
-        dictKey: cfg.dictKey || 'rctrl', dictMode: cfg.dictMode || 'toggle' },
+        dictKey: cfg.dictKey || 'rctrl', dictMode: cfg.dictMode || 'toggle', mainAgent },
       dict: dict ? (st => ({ whisper: st.whisper && path.basename(st.whisper.model), keys: st.keys, game: st.game, pasteLastOk: st.pasteLastOk }))(dict.state()) : null };
   };
   function sendSetup() { if (setupWin && !setupWin.isDestroyed()) setupWin.webContents.send('setup', setupState()); }
