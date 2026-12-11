@@ -214,6 +214,16 @@ function note(f, at, len, type, peak) {
   o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.05);
 }
 
+// a soft muted note: a sine with two quiet overtones that fade before it (cues.html W2)
+function felt(f, at, peak = .12) {
+  for (const [r, gn, len] of [[1, 1, .4], [2, .3, .15], [3, .1, .08]]) {
+    const t = actx.currentTime + at, o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = f * r;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak * gn, t + .012); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g).connect(master); o.start(t); o.stop(t + len + .05);
+  }
+}
+
 // open panel: speaker at top right, click shows the volume slider (0 = silent); saved through main's config
 const muteEl = $('mute'), volEl = $('volume');
 function showSound() {
@@ -230,10 +240,10 @@ const CUE = {
   need: () => { note(330, 0, .18, 'sine', .3); note(440, .12, .3, 'sine', .22); },
   done: () => note(1760, 0, .06, 'sine', .12),
   err: () => { note(220, 0, .15, 'triangle', .25); note(196, .17, .25, 'triangle', .25); },
-  // dictation: S8 "bright pair" from cues.html (Julian, 2026-12-11), a touch quieter so it doesn't nag
-  rec: () => { note(988, 0, .08, 'triangle', .11); note(1480, .07, .16, 'triangle', .1); },
-  stop: () => { note(1480, 0, .08, 'triangle', .1); note(988, .07, .16, 'triangle', .1); },
-  cancel: () => note(740, 0, .1, 'triangle', .07),
+  // dictation: W2 "felt" from cues.html (Julian, 2026-12-11): C5 then G5 to start, back down to stop
+  rec: () => { felt(523, 0); felt(784, .07); },
+  stop: () => { felt(784, 0); felt(523, .07); },
+  cancel: () => felt(392, 0, .08),
 };
 const ding = k => { if (sound) { actx.resume(); CUE[k](); } };
 let trimSoon = 0;

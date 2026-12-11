@@ -44,6 +44,16 @@ function breath(up, at = 0) {
   src.connect(f).connect(g).connect(ctx.destination); src.start(t);
 }
 const pair = (a, b) => () => { a(0); b(0.8); };
+// warmer: a sine with a few soft overtones [ratio, gain], each fading faster than the body (wood, felt, glass)
+function tone(f, at, len, peak, parts = [], attack = 0.006) {
+  for (const [r, gn, l] of [[1, 1, len], ...parts]) {
+    const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = f * r;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak * gn, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + (l || len));
+    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + len + 0.05);
+  }
+}
+const two = (a, b, fn) => pair(at => { fn(a, at); fn(b, at + .07); }, at => { fn(b, at); fn(a, at + .07); });
 const CUES = {
   dict: {
     'S0 glide (now)': pair(at => glide(620, 880, .13, .05, 'sine', at), at => glide(880, 620, .13, .05, 'sine', at)),
@@ -56,6 +66,11 @@ const CUES = {
     'S7 chime (5th)': pair(at => { note(784, at, .35, 'sine', .12); note(1175, at, .3, 'sine', .08); note(2350, at, .08, 'sine', .03); }, at => { note(587, at, .3, 'sine', .12); note(880, at, .25, 'sine', .08); }),
     'S8 bright pair': pair(at => { note(988, at, .08, 'triangle', .16); note(1480, at + .07, .16, 'triangle', .14); }, at => { note(1480, at, .08, 'triangle', .14); note(988, at + .07, .16, 'triangle', .14); }),
     'S9 arpeggio': pair(at => { note(1046, at, .12, 'sine', .12); note(1318, at + .045, .12, 'sine', .12); note(1568, at + .09, .22, 'sine', .12); }, at => { note(784, at, .12, 'sine', .12); note(659, at + .045, .12, 'sine', .12); note(523, at + .09, .22, 'sine', .12); }),
+    // S8's shape, warmer sounds (Julian: "too techy")
+    'W1 marimba': two(659, 988, (f, at) => tone(f, at, .3, .13, [[4, .25, .06], [10, .05, .03]])),
+    'W2 felt': two(523, 784, (f, at) => tone(f, at, .4, .12, [[2, .3, .15], [3, .1, .08]], .012)),
+    'W3 soft glass': two(880, 1320, (f, at) => tone(f, at, .35, .08, [[2.76, .12, .1]], .02)),
+    'W4 wood knock': two(440, 660, (f, at) => tone(f, at, .18, .16, [[2.6, .3, .05], [5.2, .1, .02]], .003)),
     'S5 tick': pair(at => { note(1175, at, .04, 'sine', .06); note(587, at, .06, 'sine', .04); }, at => { note(880, at, .04, 'sine', .06); note(440, at, .06, 'sine', .04); }),
   },
   need: {
