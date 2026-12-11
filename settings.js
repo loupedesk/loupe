@@ -24,7 +24,7 @@ const feats = () => [
   ...(S.packaged ? [{ k: 'login', n: S.mac ? 'Open at Login' : 'Start with Windows', ic: 'auto',
     d: S.mac ? 'LOUPE opens when you log in and sits in the menu bar.' : 'LOUPE opens with Windows and sits in the tray.' }] : []),
 ];
-const HUSH = { k: 'hush', n: 'Hush', ic: 'hush', d: 'Mutes Discord while you dictate to the Claude app, and unmutes only if it did the muting.' };
+const HUSH = { k: 'hush', n: 'Hush', ic: 'hush', d: 'Mutes Discord while you dictate to the Claude app or LOUPE, and unmutes only if it did the muting.' };
 const on = k => (k === 'login' ? !!S.login : !!S.cfg[k]);
 const svg = (k, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
 const tg = f => `<button class="tg" data-k="${f.k}" aria-pressed="${on(f.k)}" aria-label="${f.n}"></button>`;
@@ -66,6 +66,16 @@ function paint() {
   next.textContent = step === 2 ? 'Start LOUPE' : step === 1 && bad ? 'Skip for now' : 'Next';
   next.classList.toggle('p', step !== 1 || !bad);
 
+  // dictation rows (Windows): the hotkey chips come from main, each with what else on this PC uses it
+  if (S.dict) {
+    const K = S.dict.keys, cur = K.find(k => k.on) || K[0], key = cur.label;
+    $('#dkeys').innerHTML = K.map(k => `<button data-v="${k.id}" title="${k.conflict ? `Also used by: ${k.conflict}` : k.top ? 'Recommended' : ''}">${k.label}</button>`).join('');
+    $('#s-dkey').textContent = cur.conflict ? `Also used by: ${cur.conflict}` : cur.top ? 'Recommended: nothing else on this PC uses it' : '';
+    $('#s-dict').textContent = S.dict.game ? 'Paused while Apex runs'
+      : S.cfg.dictMode === 'hold' ? `Hold ${key}, talk, let go. Text pastes where you type.` : `Tap ${key}, talk, tap again. Text pastes where you type.`;
+    $('#s-whisper').textContent = S.dict.whisper || 'Not found: choose the whisper.cpp folder';
+    $('#dict-tg').setAttribute('aria-pressed', String(!!S.cfg.dictate));
+  }
   // island rows
   $$('.win-only').forEach(r => (r.hidden = S.mac));
   $$('.chips').forEach(c => $$('button', c).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v) === String(S.cfg[c.dataset.o]))));

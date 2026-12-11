@@ -45,7 +45,7 @@ test('prepare unpacks only a zip that matches the signed yml', { skip: process.p
   await assert.rejects(prepare('0.3.11', { dir, get, arch: 'arm64', key, sh }), /404/); // not signed yet: nothing downloads
 });
 
-test('appPath: only a copy that can be swapped in place', () => {
+test('appPath: only a copy that can be swapped in place', { skip: process.platform === 'win32' }, () => {
   const t = fs.mkdtempSync(path.join(os.tmpdir(), 'loupe-up-'));
   assert.strictEqual(appPath(path.join(t, 'LOUPE.app/Contents/MacOS/LOUPE')), path.join(t, 'LOUPE.app'));
   assert.strictEqual(appPath('/private/var/folders/x/T/AppTranslocation/ABC/d/LOUPE.app/Contents/MacOS/LOUPE'), null);

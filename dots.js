@@ -3,8 +3,24 @@
 const TAU = Math.PI * 2;
 const ease = x => 0.5 - Math.cos(Math.PI * x) / 2;
 
-// state + time -> three dots {x, y, r, a, cy, z} in unit space (row spacing 1, dot radius .38). cy 1 = cyan.
+// dictation: the mic level 0..1, set by the island while it records
+let level = 0;
+export const setLevel = v => { level = v; };
+
+// state + time -> three dots {x, y, r, a, cy, z, h, rd} in unit space (row spacing 1, dot radius .38). cy 1 = cyan,
+// rd 1 = red, h stretches a dot into a vertical bar (dictation's level meter).
 export function dots(s, t) {
+  // dictation, from the approved mock-dictation.html: the mark becomes a level meter, red when nothing is heard,
+  // and draws together while Whisper works
+  if (s === 'listen') return [0, 1, 2].map(i => ({ x: i - 1, y: 0, r: 0.38, a: 1,
+    h: (i === 1 ? 1.7 : 1.1) * level * (0.75 + 0.25 * Math.sin(TAU * (t * 3 + i * 0.37))) }));
+  if (s === 'noaudio') return [0, 1, 2].map(i => ({ x: i - 1, y: 0, r: 0.38 * (i === 1 ? 0.8 : 1), rd: 1,
+    a: i === 1 ? 0.45 + 0.55 * ease((Math.sin(TAU * t / 1.2) + 1) / 2) : 0.8 }));
+  if (s === 'polish') return [0, 1, 2].map(i => {
+    const p = ease((Math.cos(TAU * t / 1.1) + 1) / 2);
+    return { x: (i - 1) * (0.5 + 0.5 * p), y: 0, r: 0.38, a: 0.6 + 0.4 * p };
+  });
+  if (s === 'err') return [0, 1, 2].map(i => ({ x: i - 1, y: 0, r: 0.38, a: i === 1 ? 1 : 0.45, rd: i === 1 ? 1 : 0 }));
   if (s === 'idle') return [0, 1, 2].map(i => {
     const b = ease(Math.max(0, Math.sin(TAU * (t / 4 - i * 0.08))));
     return { x: i - 1, y: 0, r: 0.38 * (1 + 0.08 * b), a: 0.62 + 0.38 * b };
@@ -26,14 +42,14 @@ export function dots(s, t) {
 }
 
 // the still row every state grows out of and settles back into
-export const REST = [0, 1, 2].map(i => ({ x: i - 1, y: 0, r: 0.38, a: 0.8, cy: 0, z: 0 }));
-const KEYS = ['x', 'y', 'r', 'a', 'cy', 'z'], ORDER = ['idle', 'think', 'work', 'need'];
+export const REST = [0, 1, 2].map(i => ({ x: i - 1, y: 0, r: 0.38, a: 0.8, cy: 0, z: 0, h: 0, rd: 0 }));
+const KEYS = ['x', 'y', 'r', 'a', 'cy', 'z', 'h', 'rd'], ORDER = ['idle', 'think', 'work', 'need', 'listen', 'noaudio', 'polish', 'err'];
 
 // Seamless switch: each state's motion is an offset from REST with its own amplitude. The old state's amplitude
 // eases to 0 first; the new one starts its own clock and grows only once the row is calm. A critically damped
 // spring follows the result, so even a mid-motion switch never jumps. Set .cur, call step(dt) once a frame.
 export function motion(cur = 'idle') {
-  const amp = { idle: 0, think: 0, work: 0, need: 0 }, born = { idle: 0, think: 0, work: 0, need: 0 };
+  const amp = Object.fromEntries(ORDER.map(s => [s, 0])), born = Object.fromEntries(ORDER.map(s => [s, 0]));
   amp[cur] = 1;
   const shown = REST.map(d => ({ ...d })), vel = REST.map(() => Object.fromEntries(KEYS.map(k => [k, 0])));
   let clock = 0;
@@ -75,10 +91,14 @@ export function draw(cv, D, k) {
   const c = cv.getContext('2d'), w = cv.width, h = cv.height, unit = h * k;
   c.clearRect(0, 0, w, h);
   [...D].sort((p, q) => (p.z ?? 0) - (q.z ?? 0)).forEach(d => {
-    const k2 = Math.max(0, Math.min(1, d.cy || 0)); // white #ececec to cyan #5fc3d3
+    const k2 = Math.max(0, Math.min(1, d.cy || 0)), kr = Math.max(0, Math.min(1, d.rd || 0)); // white #ececec to cyan #5fc3d3, red #9a4a4a
+    const mix = (wv, cv, rv) => Math.round(wv + (cv - wv) * k2 + (rv - wv) * kr);
     c.globalAlpha = Math.max(0, Math.min(1, d.a));
-    c.fillStyle = `rgb(${236 + (95 - 236) * k2},${236 + (195 - 236) * k2},${236 + (211 - 236) * k2})`;
-    c.beginPath(); c.arc(w / 2 + d.x * unit, h / 2 + d.y * unit, Math.max(0, d.r * unit), 0, TAU); c.fill();
+    c.fillStyle = `rgb(${mix(236, 95, 154)},${mix(236, 195, 74)},${mix(236, 211, 74)})`;
+    const x = w / 2 + d.x * unit, y = h / 2 + d.y * unit, r = Math.max(0, d.r * unit), bar = Math.max(0, (d.h || 0) * unit);
+    c.beginPath();
+    if (bar > 0.5) c.roundRect(x - r, y - r - bar / 2, 2 * r, 2 * r + bar, r); else c.arc(x, y, r, 0, TAU);
+    c.fill();
   });
   c.globalAlpha = 1;
 }
