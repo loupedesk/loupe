@@ -2,6 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.11 (2026-12-11)
+
+- Dictation (Windows, off by default: Settings > Dictation). Tap Right Ctrl, talk, tap again, and the text pastes where you are typing. Whisper runs on this PC, nothing goes online. Cleanup by rules: fillers out, "no wait" corrections, capitals, a style per app; "send it" at the end presses Enter. Pick the key (LOUPE marks keys something else on the PC uses) and the mode (press to start and stop, or hold to talk). Esc cancels, Shift+Alt+Z pastes the last one, your clipboard comes back after the paste. Soft start and stop sounds. The three dots turn into a level meter while you talk and go red when the mic hears nothing. Pauses while Apex runs.
+
 ## 0.3.10 (2026-12-08)
 
 - Windows: LOUPE can sit in the bottom right, as a small card above the taskbar, instead of at the top of the screen. Pick it under Where in the tray panel, in Settings, or in the new Where step of the welcome window. The card grows upward when a session needs you and steps aside while the tray panel is open.

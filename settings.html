@@ -181,6 +181,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
     <div><span class="t"><span>Close after hover</span></span><span class="chips" data-o="closeDelay"><button data-v="0">Instant</button><button data-v="150">0.15 s</button><button data-v="300">0.3 s</button><button data-v="600">0.6 s</button><button data-v="1000">1 s</button><button data-v="2000">2 s</button><button data-v="5000">5 s</button></span></div>
     <div class="win-only"><span class="t"><span>Position</span><span id="s-pos"></span></span><button class="btn" data-a="reset" id="s-reset">Reset</button></div>
   </div>
+  <div class="lbl win-only">Dictation</div>
+  <div class="rows win-only">
+    <div><span class="t"><span>Dictation</span><span id="s-dict"></span></span><button class="tg" id="dict-tg" data-k="dictate" aria-label="Dictation"></button></div>
+    <div><span class="t"><span>Hotkey</span><span id="s-dkey"></span></span><span class="chips" data-o="dictKey" id="dkeys"></span></div>
+    <div><span class="t"><span>Mode</span></span><span class="chips" data-o="dictMode"><button data-v="toggle">Press to start and stop</button><button data-v="hold">Hold to talk</button></span></div>
+    <div><span class="t"><span>Whisper</span><span class="mono" id="s-whisper"></span></span><button class="btn" data-a="whisper">Choose folder</button></div>
+  </div>
   <div class="lbl">LOUPE</div>
   <div class="rows">
     <div><span class="t"><span>Claude Code</span><span id="s-link"></span></span><button class="btn p" data-a="link" id="s-fix" hidden></button><button class="btn" data-a="details">Link details</button></div>

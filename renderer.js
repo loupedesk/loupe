@@ -1,5 +1,5 @@
 // The LOUPE mark's three dots (dots.js) show the most urgent session. The list under it is plain text.
-import { run } from './dots.js';
+import { run, setLevel } from './dots.js';
 
 let claudeFront = false; // Claude's window is in front (main.js): no "needs you" sound, no panel popping open
 window.loupe.onFront(on => { claudeFront = on; });
@@ -54,9 +54,9 @@ function say(el, t) {
 }
 // a hidden canvas (the other size, or the whole island while nothing runs) is skipped; with none showing and the
 // hand-off done, the loop stops until the next kick
-let dotNow = 'idle';
+let dotNow = 'idle', dictDot = null; // dictation (bottom of this file) takes the dots over while it runs
 const kick = run(() => ({ state: dotNow, shown: orbs.filter(c => c.offsetParent).map(c => [c, +c.dataset.k]) }), reduce);
-const setDots = st => { dotNow = st; kick(); }; // also on every render: the island may have just shown
+const setDots = st => { dotNow = dictDot || st; kick(); }; // also on every render: the island may have just shown
 
 // a session's step in its project, from its title: "JG - QA" -> QA, "Website: booking card" -> booking card
 const step = s => {
@@ -116,9 +116,11 @@ function render(list) {
 
   const st = !head && linkOn() ? 'need' : dotState(head); // a bad Claude link reads like a needs-you
   setDots(st);
-  say(projEl, head ? [head.name, step(head)].filter(Boolean).join(' › ') : '');
-  say(verbEl, head ? verb(head, notch ? 'ear' : 'pill') : linkOn() ? LINKWORD[linkBad.state] : '');
-  verbEl.classList.toggle('need', st === 'need');
+  if (!dictDot) { // dictating: the pill is the recorder until it's done
+    say(projEl, head ? [head.name, step(head)].filter(Boolean).join(' › ') : '');
+    say(verbEl, head ? verb(head, notch ? 'ear' : 'pill') : linkOn() ? LINKWORD[linkBad.state] : '');
+    verbEl.classList.toggle('need', st === 'need');
+  }
 
   const calm = !act.length;
   // busy to calm: free the memory the busy panel used once it has settled, instead of minutes later (MEM-2)
@@ -151,6 +153,16 @@ function note(f, at, len, type, peak) {
   o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.05);
 }
 
+// a soft muted note: a sine with two quiet overtones that fade before it (cues.html W2)
+function felt(f, at, peak = .12) {
+  for (const [r, gn, len] of [[1, 1, .4], [2, .3, .15], [3, .1, .08]]) {
+    const t = actx.currentTime + at, o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = f * r;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak * gn, t + .012); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g).connect(master); o.start(t); o.stop(t + len + .05);
+  }
+}
+
 // open panel: speaker at top right, click shows the volume slider (0 = silent); saved through main's config
 const muteEl = $('mute'), volEl = $('volume');
 function showSound() {
@@ -167,7 +179,13 @@ const CUE = {
   need: () => { note(330, 0, .18, 'sine', .3); note(440, .12, .3, 'sine', .22); },
   done: () => note(1760, 0, .06, 'sine', .12),
   err: () => { note(220, 0, .15, 'triangle', .25); note(196, .17, .25, 'triangle', .25); },
+  // dictation: W2 "felt" from cues.html (Julian, 2026-12-11): C5 then G5 to start, back down to stop
+  rec: () => { felt(523, 0); felt(784, .07); },
+  stop: () => { felt(784, 0); felt(523, .07); },
+  cancel: () => felt(392, 0, .08),
 };
+const ding = k => { if (sound) { actx.resume(); CUE[k](); } };
+
 let trimSoon = 0;
 const seen = new Map(); // session id -> last state; a session's first sighting stays silent
 function cues(list) {
@@ -591,3 +609,94 @@ linkEl.addEventListener('click', e => {
   if (b.dataset.a === 'later') { linkLater = true; drawLink(); render(last); } else window.loupe.link(b.dataset.a);
 });
 window.loupe.onLink(l => { if (JSON.stringify(l) !== JSON.stringify(linkBad)) linkLater = false; linkBad = l; drawLink(); render(last); });
+
+// --- dictation (Windows; main.js + dictate.js): main watches the keys and pastes, this window records.
+// The pill shows the orb's level bars, a strip of recent levels, a timer and the style the front app picked.
+// No level past the noise floor for 1.2 s turns it red: "no audio".
+const dwave = $('dwave'), dtm = $('dtm'), dtag = $('dtag'), BARS = 18, NOISE = 0.012, SILENT = 1200;
+dwave.innerHTML = '<i></i>'.repeat(BARS);
+const dbars = [...dwave.children];
+let rec = null, dictEnd = 0;
+function dictShow(s, words) {
+  clearTimeout(dictEnd);
+  dictDot = s === 'done' ? 'idle' : s || null; // done: the mark settles while "pasted" shows
+  island.classList.toggle('dict', !!s);
+  island.classList.toggle('polish', s === 'polish');
+  if (s) { dotNow = dictDot; kick(); say(verbEl, words); verbEl.classList.remove('need'); } else { setLevel(0); render(last); }
+}
+const dictLater = (ms, s, words) => { dictShow(s, words); dictEnd = setTimeout(() => dictShow(null), ms); };
+async function recStart(m) {
+  dtag.textContent = m.tag || '';
+  dtm.textContent = '0:00';
+  dbars.forEach(b => (b.style.height = '2px'));
+  dictShow('listen', m.locked ? 'hands-free' : 'listening');
+  ding('rec');
+  const r = rec = { chunks: [], heard: false, t0: performance.now(), levels: Array(BARS).fill(0), quiet: false };
+  try {
+    r.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+    if (rec !== r) return void r.stream.getTracks().forEach(t => t.stop()); // let go before the mic opened
+    r.ac = new AudioContext();
+    const src = r.ac.createMediaStreamSource(r.stream), an = r.ac.createAnalyser(), sp = r.ac.createScriptProcessor(4096, 1, 1);
+    an.fftSize = 1024; r.buf = new Float32Array(an.fftSize);
+    sp.onaudioprocess = e => r.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    src.connect(an); src.connect(sp); sp.connect(r.ac.destination);
+    r.nodes = [src, sp];
+    r.tick = setInterval(() => {
+      an.getFloatTimeDomainData(r.buf);
+      let sum = 0; for (const v of r.buf) sum += v * v;
+      const rms = Math.sqrt(sum / r.buf.length), now = performance.now();
+      if (rms > NOISE) r.heard = true, r.lastLoud = now;
+      const lv = Math.min(1, rms * 9); setLevel(lv);
+      r.levels.push(lv); r.levels.shift();
+      dbars.forEach((b, i) => (b.style.height = Math.max(2, 20 * r.levels[i]) + 'px'));
+      const sec = Math.floor((now - r.t0) / 1000);
+      dtm.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+      const quiet = now - (r.lastLoud || r.t0) > SILENT;
+      if (quiet !== r.quiet) { r.quiet = quiet; dictShow(quiet ? 'noaudio' : 'listen', quiet ? 'no audio · check mic' : (m.locked || r.locked) ? 'hands-free' : 'listening'); }
+    }, 50);
+  } catch (e) {
+    r.failed = true;
+    dictShow('noaudio', 'mic blocked');
+  }
+}
+function recEnd(r) {
+  clearInterval(r.tick);
+  if (r.stream) r.stream.getTracks().forEach(t => t.stop());
+  if (r.nodes) r.nodes.forEach(n => n.disconnect());
+  const rate = r.ac ? r.ac.sampleRate : 16000;
+  if (r.ac) r.ac.close();
+  return rate;
+}
+// float chunks at the device rate -> 16 kHz mono 16-bit WAV, what whisper.cpp reads
+function toWav(chunks, rate) {
+  const len = chunks.reduce((a, c) => a + c.length, 0), all = new Float32Array(len);
+  let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+  const ratio = rate / 16000, n = Math.floor(len / ratio), pcm = new Int16Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = Math.floor(i * ratio), z = Math.min(len, Math.floor((i + 1) * ratio));
+    let sum = 0; for (let j = a; j < z; j++) sum += all[j];
+    pcm[i] = Math.max(-1, Math.min(1, sum / Math.max(1, z - a))) * 0x7fff;
+  }
+  const b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (p, t) => { for (let i = 0; i < t.length; i++) v.setUint8(p + i, t.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  new Uint8Array(b, 44).set(new Uint8Array(pcm.buffer));
+  return { bytes: new Uint8Array(b), secs: n / 16000 };
+}
+window.loupe.onDict(m => {
+  if (m.cmd === 'start') return recStart(m);
+  if (m.cmd === 'lock') { if (rec) rec.locked = true; return say(verbEl, 'hands-free'); }
+  if (m.cmd === 'cancel') { if (rec) recEnd(rec); rec = null; if (m.quiet) return dictShow(null); ding('cancel'); return dictLater(600, 'done', 'cancelled'); }
+  if (m.cmd === 'stop') { // main waits for an answer to every stop, even with no mic
+    const r = rec; rec = null;
+    ding('stop');
+    if (!r || r.failed) return window.loupe.dictAudio({ bytes: new Uint8Array(0), secs: 0, heard: false });
+    const wav = toWav(r.chunks, recEnd(r));
+    dictShow('polish', 'transcribing');
+    return window.loupe.dictAudio({ ...wav, heard: r.heard });
+  }
+  if (m.phase === 'polish') return dictShow('polish', 'transcribing');
+  if (m.phase === 'done') return dictLater(1200, 'done', `pasted · ${m.words} ${m.words === 1 ? 'word' : 'words'}`);
+  if (m.phase === 'noaudio') return dictLater(2500, 'noaudio', 'no audio · check mic');
+  if (m.phase === 'error') return dictLater(2500, 'err', m.text || 'dictation failed');
+});
