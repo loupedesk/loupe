@@ -9,6 +9,8 @@ const I = {
   sound: '<path d="M2.5 6h2.5L8.5 3v10L5 10H2.5z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5"/>',
   goo: '<circle cx="6" cy="8" r="3"/><circle cx="11.5" cy="8" r="2"/><path d="M8.6 7.2c.6-.3 1.2-.3 1.6 0M8.6 8.8c.6.3 1.2.3 1.6 0"/>',
   auto: '<path d="M8 1.5v6"/><path d="M4.6 3.8a5.5 5.5 0 1 0 6.8 0"/>',
+  claude: '<path d="M8 2.5v11M2.5 8h11M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/>',
+  codex: '<path d="M3 4.5 6.5 8 3 11.5M8.5 12h4.5"/>',
   hush: '<rect x="6" y="1.5" width="4" height="8" rx="2"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M2 2l12 12"/>',
 };
 const BAD = ['none', 'broken', 'node'];
@@ -41,14 +43,24 @@ function paint() {
   $('#tiles').innerHTML = F.map(f => `<div class="tile${on(f.k) ? ' on' : ''}" title="${f.n}">${svg(f.ic, 28)}</div>`).join('');
   $('#cap').textContent = `${F.filter(f => on(f.k)).length} of ${F.length} on`;
 
-  // the Claude link: session names are in the line, so text only
-  const bad = BAD.includes(S.link.state), fix = { none: 'Link Claude', broken: 'Repair link', node: 'Get Node.js' }[S.link.state];
-  const line = S.link.line + (bad && S.link.problem ? ` · ${S.link.problem}` : '');
+  // the agents: one card each with its own Link / Repair / Unlink. Session names are in the lines, so text only.
+  const bad = BAD.includes(S.link.state), line = S.link.line + (bad && S.link.problem ? ` · ${S.link.problem}` : '');
+  const A = agents(), linked = A.filter(a => a.on);
   $('#island').classList.toggle('need', bad); $('#island-t').textContent = bad ? S.link.line : 'Ready';
-  $('#link-dot').className = `dot ${bad ? 'need' : 'ok'}`; $('#link-t').textContent = line;
-  const lb = $('#link'); lb.disabled = !bad; lb.textContent = bad ? fix : 'Linked'; lb.classList.toggle('p', bad);
   $('#s-link').textContent = line;
-  $('#s-fix').hidden = !bad; $('#s-fix').textContent = fix || '';
+  for (const id of ['#agents1', '#agents2']) {
+    const box = $(id); box.textContent = '';
+    for (const a of A) {
+      const c = document.createElement('div');
+      c.className = `card ag${a.on ? ' on' : ''}${a.gone ? ' gone' : ''}`;
+      c.innerHTML = `<div class="hd"><span class="ic">${svg(a.id)}</span><span class="nm"></span>${linked.length > 1 && S.cfg.mainAgent === a.id ? '<span class="tag m">Main</span>' : ''}` +
+        `<button class="btn${a.p ? ' p' : ''}" data-a="${a.act}"${a.act ? '' : ' disabled'}></button></div><p></p><div class="st"><span class="dot ${a.dot}"></span><span></span></div>`;
+      $('.nm', c).textContent = a.n; $('p', c).textContent = a.d; $('.btn', c).textContent = a.btn; $('.st span + span', c).textContent = a.line;
+      box.append(c);
+    }
+  }
+  const pick = linked.length > 1 ? `<div class="mainrow"><span class="t"><span>Main agent</span><span>Its sessions rank first on the island.</span></span><span class="chips" data-o="mainAgent">${linked.map(a => `<button data-v="${a.id}">${a.n}</button>`).join('')}</span></div>` : '';
+  $('#main1').innerHTML = $('#main2').innerHTML = pick;
 
   // first-run steps: 1 Link, w Where (Windows only), 2 Features
   $('#step1').style.display = step === 1 ? 'contents' : 'none'; $('#step2').style.display = step === 2 ? 'contents' : 'none';
@@ -63,8 +75,8 @@ function paint() {
   $('#scr-isl').className = `isl ${S.cfg.where === 'corner' ? 'corner' : 'top'}`;
   $$('.pk').forEach(b => b.setAttribute('aria-pressed', String(S.cfg.where === b.dataset.w)));
   const next = $('#next');
-  next.textContent = step === 2 ? 'Start LOUPE' : step === 1 && bad ? 'Skip for now' : 'Next';
-  next.classList.toggle('p', step !== 1 || !bad);
+  next.textContent = step === 2 ? 'Start LOUPE' : step === 1 && !linked.length ? 'Skip for now' : 'Next';
+  next.classList.toggle('p', step !== 1 || !!linked.length);
 
   // dictation rows (Windows): the hotkey chips come from main, each with what else on this PC uses it
   if (S.dict) {
@@ -84,6 +96,21 @@ function paint() {
   $('#s-reset').disabled = !dx;
   $('#s-ver').textContent = S.ready ? `${S.version}, ${S.ready} downloaded` : S.version;
   const upd = $('#s-upd'); upd.textContent = S.ready ? `Restart to update to ${S.ready}` : 'Check'; upd.disabled = !S.ready && !S.packaged;
+}
+// the agent cards: what each link state shows. Codex is listed only once found, last when it isn't.
+function agents() {
+  const L = S.link.state, C = S.codex.state;
+  const claude = { id: 'claude', n: 'Claude Code', d: 'Sessions, approve and deny, and question cards.', on: L === 'ok' || L === 'waiting',
+    line: S.link.line + (BAD.includes(L) && S.link.problem ? ` · ${S.link.problem}` : ''), dot: BAD.includes(L) ? 'need' : L === 'off' ? '' : 'ok',
+    ...({ none: { btn: 'Link Claude', act: 'link', p: 1 }, off: { btn: 'Link Claude', act: 'link' }, broken: { btn: 'Repair link', act: 'link', p: 1 },
+      node: { btn: 'Get Node.js', act: 'link', p: 1 } }[L] || { btn: 'Unlink', act: 'unlink-claude' }) };
+  const codex = { id: 'codex', n: 'Codex', d: C === 'absent' ? 'Not installed on this PC.' : 'Sessions, approve and deny. App and CLI.',
+    on: C === 'ok' || C === 'waiting', gone: C === 'absent',
+    line: C === 'waiting' ? 'Linked. Trust LOUPE once in Codex: Settings > Hooks, or /hooks' : S.codex.line + (S.codex.problem ? ` · ${S.codex.problem}` : ''),
+    dot: C === 'broken' || C === 'waiting' ? 'need' : C === 'ok' ? 'ok' : '',
+    ...({ absent: { btn: 'Link', act: '' }, none: { btn: 'Link Codex', act: 'link-codex', p: 1 }, broken: { btn: 'Repair link', act: 'link-codex', p: 1 } }[C]
+      || { btn: 'Unlink', act: 'unlink-codex' }) };
+  return C === 'absent' ? [claude, codex] : claude.on || !codex.on ? [claude, codex] : [codex, claude];
 }
 const set = s => { if (s) { S = s; paint(); } };
 
