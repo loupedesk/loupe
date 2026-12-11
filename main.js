@@ -461,6 +461,7 @@ app.whenReady().then(() => {
     if (s && /^local_[\w-]+$/.test(s.host)) shell.openExternal(`claude://claude.ai/epitaxy/${s.host}`);
   };
   ipcMain.on('open', (_, id) => openSession(id));
+  let frontExe = () => '';
   // Windows: the foreground window's program, once a second. Mac: the menu bar helper reports it (setFront above).
   if (!MAC) try {
     const koffi = require('koffi');
@@ -477,6 +478,7 @@ app.whenReady().then(() => {
       try { const buf = new Uint16Array(1024), size = [1024]; return image(h, 0, buf, size) ? String.fromCharCode(...buf.subarray(0, size[0])) : ''; }
       finally { close(h); }
     };
+    frontExe = () => { try { return exe(); } catch { return ''; } };
     let lastFg = 0; // the program is looked up only when the foreground window changed
     setInterval(() => { try { const h = Number(fg()); if (h === lastFg) return; lastFg = h; setFront(/[\\/]claude\.exe$/i.test(exe())); } catch {} }, 1000);
   } catch (e) { console.log('foreground watch off', e.message); }
@@ -558,6 +560,18 @@ app.whenReady().then(() => {
     if (hush.state().phase !== 'running') return void hush.quit();
     e.preventDefault(); hush.quit().then(() => app.quit());
   });
+  // Dictation (Windows): off by default, Settings > Dictation. dictate.js runs the keys, Whisper and the paste.
+  const dict = MAC ? null : require('./dictate').create({ win, cfg, saveCfg, dir: app.getPath('userData'),
+    frontExe: () => frontExe(), log: m => crash('dictation', m),
+    gameOn: () => { const m = parentsOf(); return !!m && [...m.values()].some(p => /^r5apex/i.test(p.exe)); } });
+  if (dict && cfg.dictate) dict.enable();
+  ipcMain.on('dict-audio', (e, a) => { if (dict && e.sender === win.webContents) dict.done(a); });
+  const pickWhisper = async () => {
+    const r = await dialog.showOpenDialog({ title: 'The whisper.cpp folder (whisper-cli.exe and a ggml model)', properties: ['openDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return;
+    cfg.whisperDir = r.filePaths[0]; saveCfg();
+    if (!dict.findWhisper(cfg.whisperDir)) say('No Whisper there', 'LOUPE needs whisper-cli.exe and a ggml-*.bin model in that folder or one under it.');
+  };
   let keysWin = null;
   const hushKeys = () => {
     if (keysWin && !keysWin.isDestroyed()) return keysWin.focus();
@@ -708,7 +722,9 @@ app.whenReady().then(() => {
       link: { state: L.state, line: linkLine(L.state), problem: L.problem },
       cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, procs: !!cfg.procs, sound: !!cfg.sound,
         goo: !!cfg.goo, hush: !!cfg.hush, where: cfg.where || 'top', glass: cfg.glass || 'dark', size: cfg.size || 'normal',
-        closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0) } };
+        closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0), dictate: !!cfg.dictate,
+        dictKey: cfg.dictKey || 'rctrl', dictMode: cfg.dictMode || 'toggle' },
+      dict: dict ? (st => ({ whisper: st.whisper && path.basename(st.whisper.model), keys: st.keys, game: st.game, pasteLastOk: st.pasteLastOk }))(dict.state()) : null };
   };
   function sendSetup() { if (setupWin && !setupWin.isDestroyed()) setupWin.webContents.send('setup', setupState()); }
   function openSetup(mode) {
@@ -740,7 +756,8 @@ app.whenReady().then(() => {
     else {
       Object.assign(cfg, p); saveCfg();
       if (k === 'hush') { if (v) hush.enable(); else hush.disable(); }
-      if (k !== 'answerQuestions' && k !== 'answerOnIsland' && k !== 'hush') sendCfg();
+      if (k === 'dictate' && dict) { if (v) dict.enable(); else dict.disable(); }
+      if (!['answerQuestions', 'answerOnIsland', 'hush', 'dictate', 'dictKey', 'dictMode'].includes(k)) sendCfg();
       if (k === 'procs') procsTick(true);
     }
     menu();
@@ -749,6 +766,7 @@ app.whenReady().then(() => {
     if (!fromSetup(e)) return null;
     if (a === 'link') { if (linkState().state === 'node') getNode(); else link(); } // link() shows its result, then menu() repaints here
     else if (a === 'details') hookCheck();
+    else if (a === 'whisper' && dict) await pickWhisper();
     else if (a === 'reset' && !MAC) { cfg.dx = 0; saveCfg(); place(); menu(); }
     else if (a === 'updates') { if (ready) install(); else if (app.isPackaged) checkUpdates(true); }
     else if (a === 'quit') app.quit();

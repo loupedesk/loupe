@@ -1,7 +1,7 @@
 {
   "name": "loupe",
   "productName": "LOUPE",
-  "version": "0.3.10",
+  "version": "0.3.11",
   "private": true,
   "description": "Top-of-screen island for Claude Code sessions",
   "author": "Julian Gigola",
@@ -29,6 +29,8 @@
       "flyout.html",
       "flyout.js",
       "dots.js",
+      "dictate.js",
+      "dictate-text.js",
       "pipe.js",
       "store.js",
       "ipc.js",
