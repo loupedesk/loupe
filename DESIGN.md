@@ -40,4 +40,5 @@ One line each, checked on every mock and build:
 - Kill and other destructive buttons use `--danger`, never cyan; each kill asks once in place (no dialog).
 - Processes rows are one line (28 to 32 px, mouse only, Julian asked for a compact panel 2026-11-21); keep lists to one line per item and open details on click.
 - A bad Claude link (not linked, needs repair, no node) shows on the island like a needs-you: cyan words, still orb, stays visible. A working link shows only in the tray's first line (2026-11-28).
+- Alerts, update progress and the tray menu are LOUPE's own cards (`popups.js`, `popup.html`, mock `mock-ui.html`), never `dialog.showMessageBox` or a native `Menu` (2026-12-11).
 - Nothing animates or polls while idle unless it shows: state is sent only when it changes, background checks only while their feature is on.

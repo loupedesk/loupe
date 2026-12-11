@@ -31,5 +31,9 @@ contextBridge.exposeInMainWorld('loupe', {
   flySet: (k, v) => ipcRenderer.invoke('fly-set', k, v),
   flyDo: (a, arg) => ipcRenderer.send('fly-do', a, arg), // size | open | link | settings | update | quit
   onFly: cb => ipcRenderer.on('fly', (_, s) => cb(s)),
+  // alerts, update progress and the tray menu (popup.html); main answers only those windows
+  popGet: () => ipcRenderer.invoke('pop-get'),
+  popDo: (a, arg) => ipcRenderer.send('pop-do', a, arg), // size | pick
+  onPop: cb => ipcRenderer.on('pop', (_, p) => cb(p)), // update progress { percent, transferred, total }
   onMenubar: cb => ipcRenderer.on('menubar', (_, m) => cb(m)), // Mac: where app menus end and icons start
 });
