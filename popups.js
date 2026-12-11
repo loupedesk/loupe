@@ -42,6 +42,7 @@ function make(kind, w, spec, done) {
     minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, title: 'LOUPE',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   ctx.lockDown(win);
+  if (MAC) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   const id = win.webContents.id;
   pops.set(id, { win, spec, done, kind, w });
   win.on('closed', () => { pops.delete(id); if (kind === 'menu') ctx.onShow(false); });
@@ -79,6 +80,7 @@ function progress(message, detail) {
   let win = null;
   q.shown.then(w => { win = w; });
   return {
+    closed: q.answer, // Hide, a new alert taking its place, or close()
     set: p => { if (win && !win.isDestroyed()) win.webContents.send('pop', p); },
     close: () => q.shown.then(w => { if (!w.isDestroyed()) w.close(); }),
   };
@@ -88,14 +90,18 @@ function progress(message, detail) {
 function menu(template) {
   if (menuWin && !menuWin.isDestroyed()) menuWin.close();
   const rows = menuRows(template), w = MENU_W + (rows.some(r => r.sub) ? GAP + SUB_W : 0);
-  menuWin = make('menu', w, { kind: 'menu', rows, below: below(), mac: MAC }, pathIx => {
-    const w2 = menuWin; menuWin = null;
-    if (w2 && !w2.isDestroyed()) w2.close();
+  let used = false; // a double click sends two picks: only the first counts
+  const mw = make('menu', w, { kind: 'menu', rows, below: below(), mac: MAC }, pathIx => {
+    if (used) return;
+    used = true;
+    if (menuWin === mw) menuWin = null;
+    if (!mw.isDestroyed()) mw.close();
     if (!pathIx) return;
-    const item = pathIx.reduce((list, ix, n) => (n ? list.submenu[ix] : list[ix]), template);
+    const item = pathIx.reduce((list, ix, n) => (n ? list && list.submenu : list)?.[ix], template);
     if (item && item.click && item.enabled !== false) item.click();
   });
-  menuWin.on('blur', () => { if (menuWin && !menuWin.isDestroyed()) menuWin.close(); });
+  mw.on('blur', () => { if (!mw.isDestroyed()) mw.close(); });
+  menuWin = mw;
 }
 
 function init(c) {
@@ -109,12 +115,15 @@ function init(c) {
       const h = Math.min(700, Math.max(40, Math.round(+arg) || 0));
       // the menu window holds its submenu left of the root: the root sits on the tray icon
       const at = anchor(p.kind === 'menu' ? MENU_W : p.w, h), x = at.x - (p.w - (p.kind === 'menu' ? MENU_W : p.w));
-      p.win.setBounds({ x, y: at.y, width: p.w, height: h });
+      const keep = p.kind === 'card' && !at.below && ctx.keepClear && ctx.keepClear(); // the corner card's rect, or null
+      const y = keep && x < keep.x + keep.width && x + p.w > keep.x ? Math.min(at.y, keep.y - h - 8) : at.y;
+      p.win.setBounds({ x, y, width: p.w, height: h });
       if (process.env.LOUPE_SNAP) console.log('popup', p.kind, JSON.stringify(p.win.getBounds()), 'tray', JSON.stringify(ctx.tray.getBounds()));
       if (!p.win.isVisible()) {
-        if (p.spec.quiet) return p.win.showInactive();
+        if (p.spec.quiet) { p.win.showInactive(); return p.win.setAlwaysOnTop(true, 'screen-saver'); }
         if (MAC) app.focus({ steal: true });
         p.win.show(); p.win.focus();
+        p.win.setAlwaysOnTop(true, 'screen-saver'); // the island's level: it re-raises itself every 5 s
         if (p.kind === 'menu') ctx.onShow(true); // only the menu: an alert can stay up long, and the island must stay in view
       }
     } else if (a === 'pick') {

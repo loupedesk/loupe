@@ -320,7 +320,7 @@ function hookCheck(autoFix, onlyIfBad) {
     `node: ${node ? `${node}${MAC ? ` (${nodeInfo.path})` : ''}` : 'not found, install Node.js'}`,
     `relay: ${RELAY.replace(/\\/g, '/')}${fs.existsSync(RELAY) ? '' : ' (missing)'}`,
     bad ? `settings.json can't be read: ${bad}` : '',
-    '', ...r.events.map(e => `${e.ok ? 'ok' : e.count > 1 ? 'twice' : 'missing'}   ${e.name}`),
+    '', ...r.events.map(e => `${(e.ok ? 'ok' : e.count > 1 ? 'twice' : 'missing').padEnd(10)}${e.name}`),
     ...(r.stale.length ? ['', 'Old relay paths:', ...r.stale] : []),
     ...(r.coucou.length ? ['', 'Coucou hooks:', ...r.coucou] : []),
     '', `Last event: ${ago}`,
@@ -504,7 +504,7 @@ app.whenReady().then(() => {
   // the corner card sits where the tray menu opens: it steps aside while the menu shows, as for the flyout
   popups.init({ tray, lockDown, onShow: on => {
     if (!MAC && cfg.where === 'corner') win.setOpacity(on || (flyWin && !flyWin.isDestroyed() && flyWin.isVisible()) ? 0 : 1);
-  } });
+  }, keepClear: () => (!MAC && cfg.where === 'corner' ? win.getBounds() : null) }); // alerts open above the corner card
   // left click: the flyout (a click on the icon while it shows first blurs it, which hides it: don't reopen at once).
   // Right click: LOUPE's own short menu (popups.js). No setContextMenu, which on the Mac would take the left click too.
   let flyHidAt = 0;
@@ -699,7 +699,10 @@ app.whenReady().then(() => {
     let staging = false, prog = null;
     autoUpdater.on('update-available', i => {
       if (!MAC) { // a check you asked for shows the download; a background one stays quiet
-        if (manual && !prog) prog = popups.progress(`Downloading LOUPE ${i.version}`, 'LOUPE asks before it installs.');
+        if (manual && !prog) {
+          const pg = prog = popups.progress(`Downloading LOUPE ${i.version}`, 'LOUPE asks before it installs.');
+          pg.closed.then(() => { if (prog === pg) prog = null; }); // hidden: a later check shows a new one
+        }
         return;
       }
       if (macApp) { // then the same steps as a Windows download: update-downloaded asks before it installs
