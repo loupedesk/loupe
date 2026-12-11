@@ -1,30 +1,14 @@
-// Claude Code hook wiring for LOUPE: what ~/.claude/settings.json holds and the fix. Pure, no Electron.
-const EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest',
-  'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure'];
-const LONG = new Set(['PreToolUse', 'PermissionRequest']); // these wait for the island when "Answer prompts on LOUPE" is on
-
+// Hook wiring for LOUPE, one adapter per agent: which events it gets, their timeouts, and the check, fix and remove
+// for its hooks file. Claude Code: ~/.claude/settings.json. Codex: ~/.codex/hooks.json, the same { hooks } shape.
+// Pure, no Electron.
 const fwd = p => p.replace(/\\/g, '/');
-// node: 'node' (Windows, Claude has it on PATH) or an absolute path (Mac: an app opened from the Dock has a bare PATH)
-const command = (relay, node = 'node') => `${/\s/.test(node) ? `"${fwd(node)}"` : fwd(node)} "${fwd(relay)}"`;
-// this relay, run by plain node or by any absolute node
-const ours = (c, relay) => c.endsWith(` "${fwd(relay)}"`) && /^("[^"]*node(\.exe)?"|\S*node(\.exe)?) "/i.test(c);
-const timeout = name => (LONG.has(name) ? 3600 : 5);
+// node: 'node' (Windows, the agent has it on PATH) or an absolute path (Mac: an app opened from the Dock has a bare PATH)
+const nodeCmd = node => (/\s/.test(node) ? `"${fwd(node)}"` : fwd(node));
 // any LOUPE relay, on any path (the project folder, C:\LOUPE, the old ORB name)
 const isLoupe = c => /relay\.js/i.test(c) && /loupe|orb/i.test(c);
 const isCoucou = c => /coucou/i.test(c);
 const all = settings => Object.entries((settings && settings.hooks) || {})
   .flatMap(([name, groups]) => (Array.isArray(groups) ? groups : []).flatMap(g => (g.hooks || []).map(h => ({ name, h }))));
-
-function check(settings, relay) {
-  const hooks = all(settings);
-  const events = EVENTS.map(name => {
-    const mine = hooks.filter(x => x.name === name && ours(x.h.command || '', relay));
-    return { name, ok: mine.length === 1 && mine[0].h.timeout === timeout(name), count: mine.length };
-  });
-  const stale = hooks.filter(x => isLoupe(x.h.command || '') && !ours(x.h.command || '', relay)).map(x => `${x.name}: ${x.h.command}`);
-  const coucou = hooks.filter(x => isCoucou(x.h.command || '')).map(x => `${x.name}: ${x.h.command}`);
-  return { events, stale, coucou, ok: events.every(e => e.ok) && !stale.length && !coucou.length };
-}
 
 // a copy without the hooks whose command matches drop; groups and events left empty go too. Other hooks stay as they are.
 function strip(settings, drop) {
@@ -42,22 +26,49 @@ function strip(settings, drop) {
   return out;
 }
 
-// uninstall (EXIT-2): only LOUPE's own hooks go
-const remove = settings => strip(settings, isLoupe);
-
-// drops every LOUPE and Coucou hook, then adds one LOUPE entry per event. Other hooks stay as they are.
-function fix(settings, relay, node) {
-  const out = strip(settings, c => isLoupe(c) || isCoucou(c)), hooks = out.hooks;
-  for (const name of EVENTS) {
-    (hooks[name] = hooks[name] || []).push({ hooks: [{ type: 'command', command: command(relay, node), timeout: timeout(name) }] });
+// tag: the relay's agent argument, '' for Claude so its command stays what every linked PC already has.
+// Codex trusts a hook by its hash: the command must not change between Repairs, or Codex skips it until re-reviewed.
+function adapter({ events, long, tag = '', short = {} }) {
+  const command = (relay, node = 'node') => `${nodeCmd(node)} "${fwd(relay)}"${tag ? ` ${tag}` : ''}`;
+  // this relay with this tag, run by plain node or by any absolute node
+  const ours = (c, relay) => c.endsWith(` "${fwd(relay)}"${tag ? ` ${tag}` : ''}`) && /^("[^"]*node(\.exe)?"|\S*node(\.exe)?) "/i.test(c);
+  const timeout = name => (long.has(name) ? 3600 : short[name] || 5);
+  function check(settings, relay) {
+    const hooks = all(settings);
+    const evs = events.map(name => {
+      const mine = hooks.filter(x => x.name === name && ours(x.h.command || '', relay));
+      return { name, ok: mine.length === 1 && mine[0].h.timeout === timeout(name), count: mine.length };
+    });
+    const stale = hooks.filter(x => isLoupe(x.h.command || '') && !ours(x.h.command || '', relay)).map(x => `${x.name}: ${x.h.command}`);
+    const coucou = hooks.filter(x => isCoucou(x.h.command || '')).map(x => `${x.name}: ${x.h.command}`);
+    return { events: evs, stale, coucou, ok: evs.every(e => e.ok) && !stale.length && !coucou.length };
   }
-  return out;
+  // uninstall (EXIT-2) and Unlink: only LOUPE's own hooks go
+  const remove = settings => strip(settings, isLoupe);
+  // drops every LOUPE and Coucou hook, then adds one LOUPE entry per event. Other hooks stay as they are.
+  function fix(settings, relay, node) {
+    const out = strip(settings, c => isLoupe(c) || isCoucou(c)), hooks = out.hooks;
+    for (const name of events) {
+      (hooks[name] = hooks[name] || []).push({ hooks: [{ type: 'command', command: command(relay, node), timeout: timeout(name) }] });
+    }
+    return out;
+  }
+  return { EVENTS: events, check, fix, remove, command };
 }
 
-module.exports = { EVENTS, check, fix, remove, command };
+const claude = adapter({ events: ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest',
+  'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure'],
+long: new Set(['PreToolUse', 'PermissionRequest']) }); // these wait for the island when "Answer prompts on LOUPE" is on
+// Codex has no Notification or failure events, and caps SessionEnd at 3 s. Only PermissionRequest waits: Codex has no
+// question tool, so PreToolUse never holds.
+const codex = adapter({ events: ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Stop'],
+  long: new Set(['PermissionRequest']), short: { SessionEnd: 3 }, tag: 'codex' });
+
+module.exports = { ...claude, claude, codex };
 
 if (require.main === module) {
   const assert = require('assert');
+  const { check, fix, remove, command } = claude;
   const relay = 'C:\\Users\\X\\.loupe\\relay.js';
   const s = { model: 'opus', hooks: {
     PreToolUse: [
@@ -92,5 +103,16 @@ if (require.main === module) {
   assert.ok(check(fix({}, relay, pf), relay).ok);
   assert.equal(command(relay, pf), '"C:/Program Files/nodejs/node.exe" "C:/Users/X/.loupe/relay.js"');
   assert.ok(!check({ hooks: { Stop: [{ hooks: [{ command: 'python "C:/Users/X/.loupe/relay.js"', timeout: 5 }] }] } }, relay).events.at(-2).ok);
+  // Codex: its own events and tag, SessionEnd within its 3 s cap; Claude's command stays as it was
+  const cx = codex.fix({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }] } }, relay);
+  assert.ok(codex.check(cx, relay).ok);
+  assert.equal(cx.hooks.PermissionRequest[0].hooks[0].command, 'node "C:/Users/X/.loupe/relay.js" codex');
+  assert.equal(cx.hooks.SessionEnd[0].hooks[0].timeout, 3);
+  assert.equal(cx.hooks.PreToolUse[0].hooks[0].timeout, 5);
+  assert.ok(!cx.hooks.Notification && cx.hooks.Stop.length === 2);
+  assert.deepEqual(codex.fix(cx, relay), cx); // same command every Repair, so Codex's trust holds
+  assert.ok(!codex.check(fix({}, relay), relay).ok); // a Claude-style line is stale in Codex's file
+  assert.deepEqual(codex.remove(cx).hooks, { Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }] });
+  assert.equal(command(relay), 'node "C:/Users/X/.loupe/relay.js"');
   console.log('hooks ok');
 }
