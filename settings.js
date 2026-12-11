@@ -40,22 +40,26 @@ function paint() {
   $('#first').hidden = mode !== 'first'; $('#settings').hidden = mode !== 'settings';
   const F = feats(), html = F.map(f => card(f)).join('') + (S.hush ? card(HUSH, true) : '');
   $('#fr-cards').innerHTML = html; $('#set-cards').innerHTML = html;
-  $('#tiles').innerHTML = F.map(f => `<div class="tile${on(f.k) ? ' on' : ''}" title="${f.n}">${svg(f.ic, 28)}</div>`).join('');
-  $('#cap').textContent = `${F.filter(f => on(f.k)).length} of ${F.length} on`;
+  const AG = agents(), nOn = AG.filter(a => a.on).length;
+  $('#tiles').innerHTML = step === 1 ? AG.map(a => `<div class="tile${a.on ? ' on' : ''}${a.gone ? ' gone' : ''}" title="${a.n}">${svg(a.id, 28)}</div>`).join('')
+    : F.map(f => `<div class="tile${on(f.k) ? ' on' : ''}" title="${f.n}">${svg(f.ic, 28)}</div>`).join('');
+  $('#cap').textContent = step === 1 ? `${nOn} of ${AG.filter(a => !a.gone).length} linked` : `${F.filter(f => on(f.k)).length} of ${F.length} on`;
 
   // the agents: one card each with its own Link / Repair / Unlink. Session names are in the lines, so text only.
   const bad = BAD.includes(S.link.state), line = S.link.line + (bad && S.link.problem ? ` · ${S.link.problem}` : '');
   const A = agents(), linked = A.filter(a => a.on);
-  $('#island').classList.toggle('need', bad); $('#island-t').textContent = bad ? S.link.line : 'Ready';
+  $('#island').classList.toggle('need', !linked.length); $('#island-t').textContent = !linked.length ? 'Link an agent to start' : step === 1 ? `${linked.length} linked` : 'Ready';
   $('#s-link').textContent = line;
   for (const id of ['#agents1', '#agents2']) {
-    const box = $(id); box.textContent = '';
+    const box = $(id), wide = id === '#agents1'; box.textContent = '';
     for (const a of A) {
-      const c = document.createElement('div');
-      c.className = `card ag${a.on ? ' on' : ''}${a.gone ? ' gone' : ''}`;
-      c.innerHTML = `<div class="hd"><span class="ic">${svg(a.id)}</span><span class="nm"></span>${linked.length > 1 && S.cfg.mainAgent === a.id ? '<span class="tag m">Main</span>' : ''}` +
-        `<button class="btn${a.p ? ' p' : ''}" data-a="${a.act}"${a.act ? '' : ' disabled'}></button></div><p></p><div class="st"><span class="dot ${a.dot}"></span><span></span></div>`;
-      $('.nm', c).textContent = a.n; $('p', c).textContent = a.d; $('.btn', c).textContent = a.btn; $('.st span + span', c).textContent = a.line;
+      // first run: a wide row, button on the right. Settings: the button sits beside the status line.
+      const c = document.createElement('div'), tag = linked.length > 1 && S.cfg.mainAgent === a.id ? ' <span class="tag">Main</span>' : '';
+      const b = `<button class="btn${a.p ? ' p' : ''}" data-a="${a.act}"${a.act ? '' : ' disabled'}></button>`, st = '<div class="st"><span class="dot ' + a.dot + '"></span><span></span></div>';
+      c.className = `card ag${wide ? ' wide' : ''}${a.on ? ' on' : ''}${a.gone ? ' gone' : ''}`;
+      c.innerHTML = wide ? `<span class="ic">${svg(a.id, 18)}</span><div class="tx"><div class="nm"><span></span>${tag}</div><p></p>${st}</div>${b}`
+        : `<div class="hd"><span class="ic">${svg(a.id)}</span><span class="nm"><span></span>${tag}</span></div><p></p><div class="ft">${st}${b}</div>`;
+      $('.nm span', c).textContent = a.n; $('p', c).textContent = a.d; $('.btn', c).textContent = a.btn; $('.st span + span', c).textContent = a.line;
       box.append(c);
     }
   }
