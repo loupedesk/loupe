@@ -214,6 +214,13 @@ function note(f, at, len, type, peak) {
   o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.05);
 }
 
+function glide(f0, f1, len, peak) {
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.06);
+  o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.1);
+}
+
 // open panel: speaker at top right, click shows the volume slider (0 = silent); saved through main's config
 const muteEl = $('mute'), volEl = $('volume');
 function showSound() {
@@ -230,7 +237,12 @@ const CUE = {
   need: () => { note(330, 0, .18, 'sine', .3); note(440, .12, .3, 'sine', .22); },
   done: () => note(1760, 0, .06, 'sine', .12),
   err: () => { note(220, 0, .15, 'triangle', .25); note(196, .17, .25, 'triangle', .25); },
+  // dictation: soft glide up when the mic opens, down when it closes (quiet, like the Claude app's)
+  rec: () => glide(620, 880, .13, .05),
+  stop: () => glide(880, 620, .13, .05),
+  cancel: () => glide(520, 440, .1, .04),
 };
+const ding = k => { if (sound) { actx.resume(); CUE[k](); } };
 let trimSoon = 0;
 const seen = new Map(); // session id -> last state; a session's first sighting stays silent
 function cues(list) {
@@ -672,6 +684,7 @@ async function recStart(m) {
   dtm.textContent = '0:00';
   dbars.forEach(b => (b.style.height = '2px'));
   dictShow('listen', m.locked ? 'hands-free' : 'listening');
+  ding('rec');
   const r = rec = { chunks: [], heard: false, t0: performance.now(), levels: Array(BARS).fill(0), quiet: false };
   try {
     r.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
@@ -727,9 +740,10 @@ function toWav(chunks, rate) {
 window.loupe.onDict(m => {
   if (m.cmd === 'start') return recStart(m);
   if (m.cmd === 'lock') { if (rec) rec.locked = true; return say(verbEl, 'hands-free'); }
-  if (m.cmd === 'cancel') { if (rec) recEnd(rec); rec = null; return m.quiet ? dictShow(null) : dictLater(600, 'done', 'cancelled'); }
+  if (m.cmd === 'cancel') { if (rec) recEnd(rec); rec = null; if (m.quiet) return dictShow(null); ding('cancel'); return dictLater(600, 'done', 'cancelled'); }
   if (m.cmd === 'stop') { // main waits for an answer to every stop, even with no mic
     const r = rec; rec = null;
+    ding('stop');
     if (!r || r.failed) return window.loupe.dictAudio({ bytes: new Uint8Array(0), secs: 0, heard: false });
     const wav = toWav(r.chunks, recEnd(r));
     dictShow('polish', 'transcribing');

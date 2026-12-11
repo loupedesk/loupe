@@ -12,6 +12,16 @@ const { clean, styleOf, NAME } = require('./dictate-text');
 const VK = { LCTRL: 0xa2, LALT: 0xa4, CTRL: 0x11, ALT: 0x12, ESC: 0x1b, V: 0x56, RETURN: 0x0d, MASK: 0xe8 };
 // keys that can sit under a hold: mouse buttons, Shift/Ctrl/Alt (both sides), Win, the 0xE8 mask key
 const MODS = new Set([1, 2, 4, 5, 6, 0x10, 0x11, 0x12, 0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0x5b, 0x5c, 0xe8]);
+// hotkeys: modifier keys only, so they can be held without typing anything. Top two first (2026-12-11:
+// nothing on Julian's PC holds a lone Right Alt or Right Ctrl; PowerToys, Discord and AMD use combos)
+const KEYS = {
+  ralt: { label: 'Right Alt', vks: [0xa5] },
+  rctrl: { label: 'Right Ctrl', vks: [0xa3] },
+  'lctrl+lalt': { label: 'Left Ctrl + Left Alt', vks: [0xa2, 0xa4] },
+  'lctrl+lwin': { label: 'Left Ctrl + Left Win', vks: [0xa2, 0x5b] },
+};
+const TOP = ['ralt', 'rctrl'];
+const keyOf = cfg => KEYS[cfg.dictKey] ? cfg.dictKey : 'ralt';
 const POLL = 25, TAP = 300, DOUBLE = 400, KEEP = 200;
 const MODEL_PICK = ['ggml-small.en-q5_1.bin', 'ggml-small.en.bin', 'ggml-base.en-q5_1.bin', 'ggml-base.en.bin']; // fast enough on a CPU
 
@@ -43,7 +53,7 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
   let hist = [];
   try { hist = JSON.parse(fs.readFileSync(histPath, 'utf8')); } catch {}
 
-  let timer = null, phase = 'idle', exe = '', heldAt = 0, lastTapEnd = 0, chord = false, locked = false, gameTimer = null, game = false;
+  let timer = null, phase = 'idle', exe = '', heldAt = 0, lastTapEnd = 0, chord = false, locked = false, fresh = false, gameTimer = null, game = false;
   const send = m => { if (!win.isDestroyed()) win.webContents.send('dict', m); };
   // the folder picked in the tray, else a whisper folder in LOUPE's own data folder
   const whisper = () => [cfg.whisperDir, path.join(dir, 'whisper')].reduce((w, d) => w || findWhisper(d), null);
@@ -63,18 +73,20 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
   };
   const cancel = () => { if (phase === 'rec') { phase = 'idle'; send({ cmd: 'cancel' }); } };
 
-  // the keys: hold both to talk, a quick double tap locks hands-free, Esc cancels
+  // the keys. Toggle (default): press to start, press again to stop. Hold: hold to talk, a quick double tap
+  // locks hands-free. Esc cancels either way.
   function poll() {
-    const both = down(VK.LCTRL) && down(VK.LALT), now = Date.now();
+    const both = KEYS[keyOf(cfg)].vks.every(down), now = Date.now();
     if (phase === 'rec' && down(VK.ESC)) return cancel();
-    // another key with the hold: a Ctrl+Alt+key shortcut (ZLEEP's Ctrl+Alt+B, Photoshop), not dictation
-    if (phase === 'rec' && !locked && chord) for (let vk = 8; vk < 0xff; vk++) if (!MODS.has(vk) && down(vk)) { phase = 'idle'; return send({ cmd: 'cancel', quiet: true }); }
+    // another key while the press that started it is still down: a shortcut (Ctrl+Alt+B, Right Alt+key), not dictation
+    if (phase === 'rec' && fresh && chord) for (let vk = 8; vk < 0xff; vk++) if (!MODS.has(vk) && down(vk)) { phase = 'idle'; return send({ cmd: 'cancel', quiet: true }); }
+    const toggle = cfg.dictMode !== 'hold';
     if (both && !chord) { // pressed
       chord = true; heldAt = now;
-      if (phase === 'rec' && locked) return stop(); // hands-free: a tap stops
-      if (phase === 'idle') start(false);
+      if (phase === 'rec' && locked) return stop(); // toggle or hands-free: this press stops
+      if (phase === 'idle') { start(toggle); fresh = true; }
     } else if (!both && chord) { // let go
-      chord = false;
+      chord = false; fresh = false;
       if (phase !== 'rec' || locked) return;
       if (now - heldAt < TAP) { // a tap: a second one soon after locks hands-free, else drop it quietly
         if (now - lastTapEnd < DOUBLE) { locked = true; send({ cmd: 'lock' }); } else { lastTapEnd = now; phase = 'idle'; send({ cmd: 'cancel', quiet: true }); }
@@ -83,6 +95,28 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
       stop();
     }
   }
+
+  // what else on this PC claims a key: a layout that types with AltGr, VirtualBox's host key, a PowerToys remap
+  function conflict(id) {
+    const vks = KEYS[id].vks, why = [];
+    try {
+      if (vks.includes(0xa5)) {
+        const scan = user32.func('int16 __stdcall VkKeyScanW(uint16 ch)');
+        for (let c = 0x21; c < 0x250; c++) { const r = scan(c); if (r !== -1 && ((r >> 8) & 6) === 6) { why.push('AltGr typing'); break; } }
+      }
+      if (vks.includes(0xa3) && fs.existsSync(path.join(process.env.ProgramFiles || 'C:/Program Files', 'Oracle', 'VirtualBox'))) why.push('VirtualBox');
+      const km = path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'PowerToys', 'Keyboard Manager', 'default.json');
+      if (fs.existsSync(km)) {
+        const j = JSON.parse(fs.readFileSync(km, 'utf8')), from = [];
+        for (const list of Object.values(j.remapKeys || {})) for (const r of list || []) from.push(+String(r.originalKeys).split(';')[0]);
+        if (vks.some(v => from.includes(v))) why.push('PowerToys remap');
+      }
+    } catch (e) { log('hotkey check: ' + e.message); }
+    if (id === 'lctrl+lalt') why.push('Ctrl+Alt shortcuts start it for a moment');
+    if (id === 'lctrl+lwin') why.push('Windows desktop shortcuts start it for a moment');
+    return why.join(', ');
+  }
+  const keys = () => Object.entries(KEYS).map(([id, k]) => ({ id, label: k.label, top: TOP.includes(id), conflict: conflict(id), on: id === keyOf(cfg) }));
 
   // paste through the clipboard, then put back what was there. Waits for Ctrl and Alt to be up so Ctrl+V stays Ctrl+V.
   async function paste(text, enter) {
@@ -153,18 +187,19 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
     if (!g && !timer) timer = setInterval(poll, POLL);
   }
 
+  let pasteLastOk = null; // false: another app holds Shift+Alt+Z
   function enable() {
     if (timer || gameTimer) return;
     watch();
     gameTimer = setInterval(watch, 5000);
-    try { globalShortcut.register('Shift+Alt+Z', () => { if (hist[0] && !game) paste(hist[0].out, false); }); } catch {}
+    try { pasteLastOk = globalShortcut.register('Shift+Alt+Z', () => { if (hist[0] && !game) paste(hist[0].out, false); }); } catch { pasteLastOk = false; }
   }
   function disable() {
     clearInterval(timer); clearInterval(gameTimer); timer = gameTimer = null;
     try { globalShortcut.unregister('Shift+Alt+Z'); } catch {}
     cancel();
   }
-  const state = () => ({ on: !!gameTimer, game, whisper: whisper(), last: hist[0] || null, count: hist.length });
+  const state = () => ({ on: !!gameTimer, game, whisper: whisper(), last: hist[0] || null, count: hist.length, keys: keys(), pasteLastOk });
   return { enable, disable, done, state, findWhisper };
 }
 

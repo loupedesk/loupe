@@ -576,12 +576,18 @@ app.whenReady().then(() => {
     if (!dict) return [];
     const st = dict.state(), w = st.whisper;
     return [{ label: 'Dictation', submenu: [
-      { label: 'Hold Left Ctrl + Left Alt to talk', type: 'checkbox', checked: !!cfg.dictate, enabled: !!w,
+      { label: 'Dictation on', type: 'checkbox', checked: !!cfg.dictate, enabled: !!w,
         click: () => { cfg.dictate = !cfg.dictate; saveCfg(); cfg.dictate ? dict.enable() : dict.disable(); menu(); } },
+      // a key something else on this PC uses says so; the top two picks say "recommended"
+      { label: `Hotkey: ${st.keys.find(k => k.on).label}`, submenu: st.keys.map(k => ({
+        label: k.label + (k.conflict ? `  (${k.conflict})` : k.top ? '  (recommended)' : ''), type: 'radio', checked: k.on,
+        click: () => { cfg.dictKey = k.id; saveCfg(); menu(); } })) },
+      { label: 'Mode', submenu: [['toggle', 'Press to start, press to stop'], ['hold', 'Hold to talk (double tap: hands-free)']].map(([v, label]) => ({
+        label, type: 'radio', checked: (cfg.dictMode || 'toggle') === v, click: () => { cfg.dictMode = v; saveCfg(); menu(); } })) },
       { label: w ? `Whisper: ${path.basename(w.model)}` : 'Whisper not found', enabled: false },
       ...(st.game ? [{ label: 'Paused while Apex runs', enabled: false }] : []),
       { label: 'Choose Whisper folder…', click: pickWhisper },
-      { label: 'Double tap for hands-free · Esc cancels · Shift+Alt+Z pastes the last one', enabled: false },
+      { label: st.pasteLastOk === false ? 'Esc cancels · Shift+Alt+Z is taken by another app' : 'Esc cancels · Shift+Alt+Z pastes the last one', enabled: false },
       { label: 'Dictionary and snippets…', click: () => {
         const f = path.join(app.getPath('userData'), 'config.json');
         say('Dictionary and snippets', 'They live in config.json as "dict": [{ "from": "claude code", "to": "Claude Code" }] and "snips": [{ "say": "my booking link", "text": "..." }]. LOUPE reads them on the next dictation.');
