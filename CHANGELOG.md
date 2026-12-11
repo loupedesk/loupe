@@ -2,6 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.12 (not released yet)
+
+- Mac: LOUPE updates itself, like on Windows. It downloads the new version in the background, checks its signature, and asks "LOUPE x is ready" with Restart to update or Later. No more downloading the zip by hand. Updating to 0.3.12 itself is the last manual download.
+
 ## 0.3.11 (2026-12-11)
 
 - Dictation (Windows, off by default: Settings > Dictation). Tap Right Ctrl, talk, tap again, and the text pastes where you are typing. Whisper runs on this PC, nothing goes online. Cleanup by rules: fillers out, "no wait" corrections, capitals, a style per app; "send it" at the end presses Enter. Pick the key (LOUPE marks keys something else on the PC uses) and the mode (press to start and stop, or hold to talk). Esc cancels, Shift+Alt+Z pastes the last one, your clipboard comes back after the paste. Soft start and stop sounds. The three dots turn into a level meter while you talk and go red when the mic hears nothing. Pauses while Apex runs.

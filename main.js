@@ -671,7 +671,8 @@ app.whenReady().then(() => {
   // updates: GitHub releases (package.json build.publish). Windows downloads in the background, then asks before it
   // installs (#1): "Restart to update" in a prompt once a day per version, and in the tray. Nothing installs on quit:
   // LOUPE rarely quits on its own (Windows ends it at shutdown), which is how 0.2.14 sat on a downloaded 0.3.0 (#17).
-  // The Mac build is unsigned, which Squirrel.Mac refuses, so there it only points at the release.
+  // The Mac build is unsigned, which Squirrel.Mac refuses, so mac-update.js swaps the app in place instead; a copy it
+  // can't swap (run from Downloads, or a folder it can't write) only points at the release.
   let ready = null, manual = false, told = '', checkUpdates = () => {}, install = () => {};
   const say = (message, detail = '') => dialog.showMessageBox({ title: 'LOUPE', message, detail, noLink: true });
   // a failing updater must never stop the island: everything after this (tray menu, pipe) still runs
@@ -687,8 +688,21 @@ app.whenReady().then(() => {
     autoUpdater.logger = { info: w('info'), warn: w('warn'), error: w('error'), debug() {} };
     require('./update-signature').guard(autoUpdater, { app: 'LOUPE', log: autoUpdater.logger.warn,
       sigUrl: v => `https://github.com/loupedesk/loupe/releases/download/v${v}/LOUPE-Setup-${v}.exe.sig` });
+    const mac = MAC && require('./mac-update'), macApp = mac && mac.appPath();
+    let staging = false;
     autoUpdater.on('update-available', i => {
       if (!MAC) return manual && say(`Downloading LOUPE ${i.version}`, 'LOUPE asks before it installs.');
+      if (macApp) { // then the same steps as a Windows download: update-downloaded asks before it installs
+        if (ready === i.version) return autoUpdater.emit('update-downloaded', i);
+        if (staging) return;
+        staging = true; ready = null; menu(); // prepare clears the folder an older staged app sits in
+        if (manual) say(`Downloading LOUPE ${i.version}`, 'LOUPE asks before it installs.');
+        mac.prepare(i.version, { dir: path.join(app.getPath('userData'), 'update') })
+          .then(staged => { install = () => { mac.install(staged, macApp); app.quit(); }; autoUpdater.emit('update-downloaded', i); })
+          .catch(e => { autoUpdater.logger.warn(`update ${i.version}: ${e.message}, not installing`); if (manual) say('Update check failed', e.message); })
+          .finally(() => { staging = false; });
+        return;
+      }
       if (!manual && told === i.version) return;
       told = i.version;
       dialog.showMessageBox({ title: 'LOUPE', message: `LOUPE ${i.version} is out`, buttons: ['Download', 'Later'], noLink: true })

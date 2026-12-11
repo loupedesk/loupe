@@ -11,7 +11,7 @@
     "icons": "sh logo/export-icons.sh",
     "dist": "electron-builder --win nsis",
     "dist:mac": "sh mac/build.sh && electron-builder --mac",
-    "release": "node scripts/draft-release.js && electron-builder --win nsis --publish always && node scripts/sign-release.js --upload && node scripts/publish-release.js",
+    "release": "node scripts/draft-release.js && electron-builder --win nsis --publish always && node scripts/sign-release.js --upload && node scripts/publish-release.js && node scripts/sign-release.js --mac",
     "test": "node --test && node sessions.js && node hooks.js"
   },
   "build": {
@@ -21,6 +21,7 @@
     "files": [
       "main.js",
       "update-signature.js",
+      "mac-update.js",
       "hush.js",
       "hush-keys.html",
       "hush-keys.js",
