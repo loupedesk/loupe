@@ -13,7 +13,7 @@
   body { color: var(--fg); font: 13px/1.4 var(--sans); display: flex; justify-content: center; }
 
   .wrap { position: relative; align-self: flex-start; margin-bottom: 30px; }
-  .wrap:has(.island.empty) { display: none; }
+  .wrap:has(.island.empty:not(.dict)) { display: none; }
   .island { overflow: hidden; border-radius: 0 0 16px 16px; padding: 6px 14px; will-change: width, height; }
   /* the island's surface is a separate layer behind it, so it can go gooey: a see-through dark
      glass (no desktop blur, which a transparent window can't do), lighter when idle, more solid
@@ -56,6 +56,14 @@
   canvas { display: block; }
   .verb { font: 12px var(--mono); color: var(--fg); max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .verb.need { color: var(--accent); }
+  /* dictation: the pill becomes verb, a live level strip, a timer and the style the front app picked */
+  .dwave, .dtm, .dtag { display: none; }
+  .island.dict .proj, .island.dict .chip { display: none; }
+  .island.dict .dwave { display: flex; align-items: center; gap: 2px; height: 22px; width: 116px; justify-content: center; }
+  .dwave i { width: 3px; height: 2px; border-radius: 2px; background: var(--fg); }
+  .island.dict.polish .dwave i { opacity: .45; }
+  .island.dict .dtm { display: block; font: 11px var(--mono); color: var(--dim); font-variant-numeric: tabular-nums; }
+  .island.dict .dtag { display: block; font: 11px var(--mono); color: var(--dim); background: rgba(255,255,255,.06); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
   .proj { font: 600 12px var(--mono); color: var(--fg); max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .proj:empty { display: none; }
   .proj + .verb { color: var(--dim); }
@@ -278,7 +286,7 @@
 <div class="wrap">
 <div class="goo"><div class="main"></div><div class="drop" id="drop"></div></div>
 <div class="island empty" id="island">
-  <div class="mini"><span class="side"><canvas id="orb-s" data-size="20" data-px="26"></canvas><span class="proj" id="proj"></span></span><i class="gap"></i><span class="verb" id="verb"></span><span class="chip" id="chip"></span></div>
+  <div class="mini"><span class="side"><canvas id="orb-s" data-size="20" data-px="26"></canvas><span class="proj" id="proj"></span></span><i class="gap"></i><span class="verb" id="verb"></span><span class="dwave" id="dwave"></span><span class="dtm" id="dtm"></span><span class="dtag" id="dtag"></span><span class="chip" id="chip"></span></div>
   <div class="body">
     <div class="mark"><canvas id="orb-l" data-size="20" data-px="18"></canvas></div>
     <div class="vol"><button class="mute" id="mute" aria-label="Volume"><svg class="i"><use href="#vol"/></svg></button><input type="range" id="volume" min="0" max="1" step="0.05" aria-label="Volume"></div>

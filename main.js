@@ -458,6 +458,7 @@ app.whenReady().then(() => {
     const s = sessions.get(id);
     if (s && /^local_[\w-]+$/.test(s.host)) shell.openExternal(`claude://claude.ai/epitaxy/${s.host}`);
   });
+  let frontExe = () => '';
   // Windows: the foreground window's program, once a second. Mac: the menu bar helper reports it (setFront above).
   if (!MAC) try {
     const koffi = require('koffi');
@@ -474,6 +475,7 @@ app.whenReady().then(() => {
       try { const buf = new Uint16Array(1024), size = [1024]; return image(h, 0, buf, size) ? String.fromCharCode(...buf.subarray(0, size[0])) : ''; }
       finally { close(h); }
     };
+    frontExe = () => { try { return exe(); } catch { return ''; } };
     let lastFg = 0; // the program is looked up only when the foreground window changed
     setInterval(() => { try { const h = Number(fg()); if (h === lastFg) return; lastFg = h; setFront(/[\\/]claude\.exe$/i.test(exe())); } catch {} }, 1000);
   } catch (e) { console.log('foreground watch off', e.message); }
@@ -557,6 +559,36 @@ app.whenReady().then(() => {
     if (hush.state().phase !== 'running') return void hush.quit();
     e.preventDefault(); hush.quit().then(() => app.quit());
   });
+  // Dictation (Windows): off by default, Settings > Dictation. dictate.js runs the keys, Whisper and the paste.
+  const dict = MAC ? null : require('./dictate').create({ win, cfg, saveCfg, dir: app.getPath('userData'),
+    frontExe: () => frontExe(), log: m => crash('dictation', m),
+    gameOn: () => { const m = parentsOf(); return !!m && [...m.values()].some(p => /^r5apex/i.test(p.exe)); } });
+  if (dict && cfg.dictate) dict.enable();
+  ipcMain.on('dict-audio', (e, a) => { if (dict && e.sender === win.webContents) dict.done(a); });
+  const pickWhisper = async () => {
+    const r = await dialog.showOpenDialog({ title: 'The whisper.cpp folder (whisper-cli.exe and a ggml model)', properties: ['openDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return;
+    cfg.whisperDir = r.filePaths[0]; saveCfg();
+    if (!dict.findWhisper(cfg.whisperDir)) say('No Whisper there', 'LOUPE needs whisper-cli.exe and a ggml-*.bin model in that folder or one under it.');
+    menu();
+  };
+  const dictRows = () => {
+    if (!dict) return [];
+    const st = dict.state(), w = st.whisper;
+    return [{ label: 'Dictation', submenu: [
+      { label: 'Hold Left Ctrl + Left Alt to talk', type: 'checkbox', checked: !!cfg.dictate, enabled: !!w,
+        click: () => { cfg.dictate = !cfg.dictate; saveCfg(); cfg.dictate ? dict.enable() : dict.disable(); menu(); } },
+      { label: w ? `Whisper: ${path.basename(w.model)}` : 'Whisper not found', enabled: false },
+      ...(st.game ? [{ label: 'Paused while Apex runs', enabled: false }] : []),
+      { label: 'Choose Whisper folder…', click: pickWhisper },
+      { label: 'Double tap for hands-free · Esc cancels · Shift+Alt+Z pastes the last one', enabled: false },
+      { label: 'Dictionary and snippets…', click: () => {
+        const f = path.join(app.getPath('userData'), 'config.json');
+        say('Dictionary and snippets', 'They live in config.json as "dict": [{ "from": "claude code", "to": "Claude Code" }] and "snips": [{ "say": "my booking link", "text": "..." }]. LOUPE reads them on the next dictation.');
+        shell.showItemInFolder(f);
+      } },
+    ] }];
+  };
   let keysWin = null;
   const hushKeys = () => {
     if (keysWin && !keysWin.isDestroyed()) return keysWin.focus();
@@ -641,6 +673,7 @@ app.whenReady().then(() => {
     { label: 'Link details', click: () => hookCheck() },
     { type: 'separator' },
     ...hushRows(),
+    ...dictRows(),
     // LOUPE's own settings, folded under one row so the menu stays short
     { label: 'Settings', submenu: [
       ...(MAC ? [] : [{ label: 'Where', submenu: [['top', 'Top of main screen'], ['above', 'Bottom of the screen above']].map(([v, label]) => ({

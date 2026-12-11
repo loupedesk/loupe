@@ -70,13 +70,14 @@ function say(el, t) {
 // Waking from idle, the speed eases up from rest over EASE_IN. Idle, the mark sways a fraction of a unit.
 // Values picked in the issue mock (2026-11-21).
 const BLEND = 400, HOLD = 600, EASE_IN = 900, DRIFT = 0.5;
+let dictLook = null, dictLv = 0; // dictation (below) takes the orb over while it runs
 let cur = look(null), from = null, blendAt = 0, next = null, switchedAt = -1e9, rate = 1, clock = 0;
 let cols = markDots('idle').map(d => [...INK[d.ink]]); // each dot's colour, eased toward its state's ink
 const key = l => [l.s, !!l.still].join();
-function setLook(l) { if (key(l) !== key(next || cur)) { next = l; kick(); } }
+function setLook(l) { if (key(l) !== key(next || cur)) { next = l; if (l.now) switchedAt = -1e9; kick(); } } // now: dictation doesn't wait out HOLD
 
 function draw(c, t, w, now) {
-  const opt = { drift: reduce.matches ? 0 : DRIFT, ts: now / 1000 }, ctx = c._ctx;
+  const opt = { drift: reduce.matches ? 0 : DRIFT, ts: now / 1000, lv: dictLv }, ctx = c._ctx;
   const B = markDots(cur.s, t, opt), dots = from ? blendDots(markDots(from.s, from.still || from.drift ? 0 : clock, opt), B, w) : B; // the old state keeps its own pose
   ctx.setTransform(c._k, 0, 0, c._k, 0, 0);
   ctx.clearRect(0, 0, 20, 20);
@@ -174,10 +175,13 @@ function render(list) {
   if (!closing) setOpen(hovered || (!claudeFront && (asking.length > 0 || list.some(s => s.state === 'need' && !s.ask))));
 
   const lk = !head && linkOn() ? { s: 'need', still: true } : look(head);
-  setLook(lk);
-  say(projEl, head ? [head.name, step(head)].filter(Boolean).join(' › ') : '');
-  say(verbEl, head ? verb(head, notch ? 'ear' : 'pill') : linkOn() ? LINKWORD[linkBad.state] : '');
-  verbEl.classList.toggle('need', lk.s === 'need');
+  if (dictLook) setLook(dictLook); // dictating: the pill is the recorder until it's done
+  else {
+    setLook(lk);
+    say(projEl, head ? [head.name, step(head)].filter(Boolean).join(' › ') : '');
+    say(verbEl, head ? verb(head, notch ? 'ear' : 'pill') : linkOn() ? LINKWORD[linkBad.state] : '');
+    verbEl.classList.toggle('need', lk.s === 'need');
+  }
 
   const calm = !act.length;
   // busy to calm: free the memory the busy panel used once it has settled, instead of minutes later (MEM-2)
@@ -647,3 +651,92 @@ linkEl.addEventListener('click', e => {
   if (b.dataset.a === 'later') { linkLater = true; drawLink(); render(last); } else window.loupe.link(b.dataset.a);
 });
 window.loupe.onLink(l => { if (JSON.stringify(l) !== JSON.stringify(linkBad)) linkLater = false; linkBad = l; drawLink(); render(last); });
+
+// --- dictation (Windows; main.js + dictate.js): main watches the keys and pastes, this window records.
+// The pill shows the orb's level bars, a strip of recent levels, a timer and the style the front app picked.
+// No level past the noise floor for 1.2 s turns it red: "no audio".
+const dwave = $('dwave'), dtm = $('dtm'), dtag = $('dtag'), BARS = 18, NOISE = 0.012, SILENT = 1200;
+dwave.innerHTML = '<i></i>'.repeat(BARS);
+const dbars = [...dwave.children];
+let rec = null, dictEnd = 0;
+function dictShow(s, words) {
+  clearTimeout(dictEnd);
+  dictLook = s ? { s, now: true } : null;
+  island.classList.toggle('dict', !!s);
+  island.classList.toggle('polish', s === 'polish');
+  if (s) { setLook(dictLook); say(verbEl, words); verbEl.classList.remove('need'); } else { dictLv = 0; render(last); }
+}
+const dictLater = (ms, s, words) => { dictShow(s, words); dictEnd = setTimeout(() => dictShow(null), ms); };
+async function recStart(m) {
+  dtag.textContent = m.tag || '';
+  dtm.textContent = '0:00';
+  dbars.forEach(b => (b.style.height = '2px'));
+  dictShow('listen', m.locked ? 'hands-free' : 'listening');
+  const r = rec = { chunks: [], heard: false, t0: performance.now(), levels: Array(BARS).fill(0), quiet: false };
+  try {
+    r.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+    if (rec !== r) return void r.stream.getTracks().forEach(t => t.stop()); // let go before the mic opened
+    r.ac = new AudioContext();
+    const src = r.ac.createMediaStreamSource(r.stream), an = r.ac.createAnalyser(), sp = r.ac.createScriptProcessor(4096, 1, 1);
+    an.fftSize = 1024; r.buf = new Float32Array(an.fftSize);
+    sp.onaudioprocess = e => r.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    src.connect(an); src.connect(sp); sp.connect(r.ac.destination);
+    r.nodes = [src, sp];
+    r.tick = setInterval(() => {
+      an.getFloatTimeDomainData(r.buf);
+      let sum = 0; for (const v of r.buf) sum += v * v;
+      const rms = Math.sqrt(sum / r.buf.length), now = performance.now();
+      if (rms > NOISE) r.heard = true, r.lastLoud = now;
+      dictLv = Math.min(1, rms * 9);
+      r.levels.push(dictLv); r.levels.shift();
+      dbars.forEach((b, i) => (b.style.height = Math.max(2, 20 * r.levels[i]) + 'px'));
+      const sec = Math.floor((now - r.t0) / 1000);
+      dtm.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+      const quiet = now - (r.lastLoud || r.t0) > SILENT;
+      if (quiet !== r.quiet) { r.quiet = quiet; dictShow(quiet ? 'noaudio' : 'listen', quiet ? 'no audio · check mic' : (m.locked || r.locked) ? 'hands-free' : 'listening'); }
+    }, 50);
+  } catch (e) {
+    r.failed = true;
+    dictShow('noaudio', 'mic blocked');
+  }
+}
+function recEnd(r) {
+  clearInterval(r.tick);
+  if (r.stream) r.stream.getTracks().forEach(t => t.stop());
+  if (r.nodes) r.nodes.forEach(n => n.disconnect());
+  const rate = r.ac ? r.ac.sampleRate : 16000;
+  if (r.ac) r.ac.close();
+  return rate;
+}
+// float chunks at the device rate -> 16 kHz mono 16-bit WAV, what whisper.cpp reads
+function toWav(chunks, rate) {
+  const len = chunks.reduce((a, c) => a + c.length, 0), all = new Float32Array(len);
+  let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+  const ratio = rate / 16000, n = Math.floor(len / ratio), pcm = new Int16Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = Math.floor(i * ratio), z = Math.min(len, Math.floor((i + 1) * ratio));
+    let sum = 0; for (let j = a; j < z; j++) sum += all[j];
+    pcm[i] = Math.max(-1, Math.min(1, sum / Math.max(1, z - a))) * 0x7fff;
+  }
+  const b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (p, t) => { for (let i = 0; i < t.length; i++) v.setUint8(p + i, t.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  new Uint8Array(b, 44).set(new Uint8Array(pcm.buffer));
+  return { bytes: new Uint8Array(b), secs: n / 16000 };
+}
+window.loupe.onDict(m => {
+  if (m.cmd === 'start') return recStart(m);
+  if (m.cmd === 'lock') { if (rec) rec.locked = true; return say(verbEl, 'hands-free'); }
+  if (m.cmd === 'cancel') { if (rec) recEnd(rec); rec = null; return m.quiet ? dictShow(null) : dictLater(600, 'done', 'cancelled'); }
+  if (m.cmd === 'stop') { // main waits for an answer to every stop, even with no mic
+    const r = rec; rec = null;
+    if (!r || r.failed) return window.loupe.dictAudio({ bytes: new Uint8Array(0), secs: 0, heard: false });
+    const wav = toWav(r.chunks, recEnd(r));
+    dictShow('polish', 'transcribing');
+    return window.loupe.dictAudio({ ...wav, heard: r.heard });
+  }
+  if (m.phase === 'polish') return dictShow('polish', 'transcribing');
+  if (m.phase === 'done') return dictLater(1200, 'done', `pasted · ${m.words} ${m.words === 1 ? 'word' : 'words'}`);
+  if (m.phase === 'noaudio') return dictLater(2500, 'noaudio', 'no audio · check mic');
+  if (m.phase === 'error') return dictLater(2500, 'err', m.text || 'dictation failed');
+});

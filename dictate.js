@@ -1,0 +1,158 @@
+// Dictation (Windows): hold Left Ctrl + Left Alt, talk, let go. The island records (renderer), local Whisper
+// (whisper.cpp CLI) turns it into text, dictate-text.js cleans it with rules, and it pastes into the app in front.
+// Nothing leaves the PC. Double tap the keys for hands-free (tap again to stop); Esc cancels. Off by default; the
+// key watch runs only while it is on, and stands down while Apex runs (EAC watches synthetic input).
+const { execFile } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { clipboard, globalShortcut, ClipboardItem } = require('electron');
+const { clean, styleOf, NAME } = require('./dictate-text');
+
+const VK = { LCTRL: 0xa2, LALT: 0xa4, CTRL: 0x11, ALT: 0x12, ESC: 0x1b, V: 0x56, RETURN: 0x0d, MASK: 0xe8 };
+const POLL = 25, TAP = 300, DOUBLE = 400, KEEP = 200;
+const MODEL_PICK = ['ggml-small.en-q5_1.bin', 'ggml-small.en.bin', 'ggml-base.en-q5_1.bin', 'ggml-base.en.bin']; // fast enough on a CPU
+
+// the whisper.cpp folder: whisper-cli.exe somewhere under it, and a ggml-*.bin model (the fast English ones first)
+function findWhisper(dir) {
+  if (!dir || !fs.existsSync(dir)) return null;
+  const files = [];
+  const walk = (d, depth) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory() && depth < 3) walk(p, depth + 1); else if (e.isFile()) files.push(p);
+    }
+  };
+  try { walk(dir, 0); } catch { return null; }
+  const cli = files.find(f => /[\\/]whisper-cli\.exe$/i.test(f));
+  const models = files.filter(f => /[\\/]ggml-[^\\/]+\.bin$/i.test(f));
+  const model = MODEL_PICK.map(n => models.find(f => f.toLowerCase().endsWith(n.toLowerCase()))).find(Boolean) || models[0];
+  return cli && model ? { cli, model } : null;
+}
+
+function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
+  const koffi = require('koffi');
+  const user32 = koffi.load('user32.dll');
+  const keyState = user32.func('int16 __stdcall GetAsyncKeyState(int vk)');
+  const keybd = user32.func('void __stdcall keybd_event(uint8 vk, uint8 scan, uint32 flags, uintptr_t extra)');
+  const down = vk => (keyState(vk) & 0x8000) !== 0;
+  const tap = (vk, up = true) => { keybd(vk, 0, 0, 0); if (up) keybd(vk, 0, 2 /* KEYUP */, 0); };
+  const histPath = path.join(dir, 'dictation.json');
+  let hist = [];
+  try { hist = JSON.parse(fs.readFileSync(histPath, 'utf8')); } catch {}
+
+  let timer = null, phase = 'idle', exe = '', heldAt = 0, lastTapEnd = 0, chord = false, locked = false, gameTimer = null, game = false;
+  const send = m => { if (!win.isDestroyed()) win.webContents.send('dict', m); };
+  // the folder picked in the tray, else LOUPE's own data folder, else D:/whisper (where Julian's copy lives)
+  const whisper = () => [cfg.whisperDir, path.join(dir, 'whisper'), 'D:/whisper'].reduce((w, d) => w || findWhisper(d), null);
+
+  function start(lock) {
+    exe = path.basename(frontExe() || '');
+    phase = 'rec'; locked = lock;
+    tap(VK.MASK); // a no-op key while Alt is down, so letting go of Alt doesn't open the front app's menu bar
+    send({ cmd: 'start', tag: NAME[styleOf(exe)], locked: lock });
+  }
+  const stop = () => { if (phase === 'rec') { phase = 'wait'; send({ cmd: 'stop' }); } };
+  const cancel = () => { if (phase === 'rec') { phase = 'idle'; send({ cmd: 'cancel' }); } };
+
+  // the keys: hold both to talk, a quick double tap locks hands-free, Esc cancels
+  function poll() {
+    const both = down(VK.LCTRL) && down(VK.LALT), now = Date.now();
+    if (phase === 'rec' && down(VK.ESC)) return cancel();
+    if (both && !chord) { // pressed
+      chord = true; heldAt = now;
+      if (phase === 'rec' && locked) return stop(); // hands-free: a tap stops
+      if (phase === 'idle') start(false);
+    } else if (!both && chord) { // let go
+      chord = false;
+      if (phase !== 'rec' || locked) return;
+      if (now - heldAt < TAP) { // a tap: a second one soon after locks hands-free, else drop it quietly
+        if (now - lastTapEnd < DOUBLE) { locked = true; send({ cmd: 'lock' }); } else { lastTapEnd = now; phase = 'idle'; send({ cmd: 'cancel', quiet: true }); }
+        return;
+      }
+      stop();
+    }
+  }
+
+  // paste through the clipboard, then put back what was there. Waits for Ctrl and Alt to be up so Ctrl+V stays Ctrl+V.
+  async function paste(text, enter) {
+    for (let i = 0; i < 40 && (down(VK.CTRL) || down(VK.ALT)); i++) await new Promise(r => setTimeout(r, 25));
+    let saved = [];
+    try { // Electron 45: async; copy every format out now, as new items (read()'s own can't be written back)
+      saved = await Promise.all((await clipboard.read()).map(async it =>
+        new ClipboardItem(Object.fromEntries(await Promise.all(it.types.map(async t => [t, await it.getType(t)]))))));
+    } catch (e) { log('clipboard save: ' + e.message); }
+    await clipboard.writeText(text);
+    keybd(VK.CTRL, 0, 0, 0); tap(VK.V); keybd(VK.CTRL, 0, 2, 0);
+    if (enter) { await new Promise(r => setTimeout(r, 120)); tap(VK.RETURN); }
+    setTimeout(async () => {
+      try {
+        if (await clipboard.readText() !== text) return; // something else copied meanwhile: leave it
+        if (saved.length) await clipboard.write(saved); else clipboard.clear();
+      } catch (e) { log('clipboard restore: ' + e.message); }
+    }, 800);
+  }
+
+  const transcribe = (wav, secs, w) => new Promise((resolve, reject) => {
+    // whisper reads a 30 s window by default; a context sized to the clip is 3x faster on a CPU (measured 2026-12-11)
+    const ac = Math.min(1500, Math.max(384, Math.ceil(secs * 50) + 128));
+    const hint = (cfg.dict || []).map(d => d && d.to).filter(Boolean).join(', ').slice(0, 300);
+    const args = ['-m', w.model, '-f', wav, '-t', String(Math.min(8, os.cpus().length)), '-nt', '-np', '-ac', String(ac), ...(hint ? ['--prompt', hint] : [])];
+    execFile(w.cli, args, { windowsHide: true, timeout: 60e3, maxBuffer: 4 << 20 }, (err, out) => err ? reject(err) : resolve(String(out)));
+  });
+
+  // the renderer's recording: 16 kHz mono WAV bytes; heard = the level went past the noise floor at some point
+  async function done({ bytes, secs, heard }) {
+    if (phase !== 'wait') return;
+    if (process.env.LOUPE_DICT_WAV) { // dev: a WAV file stands in for the mic (source test runs)
+      bytes = fs.readFileSync(process.env.LOUPE_DICT_WAV); secs = (bytes.length - 44) / 32000; heard = true;
+    }
+    const w = whisper();
+    if (!heard) { phase = 'idle'; return send({ phase: 'noaudio' }); }
+    if (!w) { phase = 'idle'; return send({ phase: 'error', text: 'Whisper not found' }); }
+    send({ phase: 'polish' });
+    const wav = path.join(os.tmpdir(), `loupe-dict-${process.pid}.wav`), t0 = Date.now();
+    try {
+      fs.writeFileSync(wav, Buffer.from(bytes));
+      const raw = await transcribe(wav, secs, w);
+      const r = clean(raw, { exe, dict: cfg.dict, snips: cfg.snips });
+      if (!r.text) { phase = 'idle'; return send({ phase: 'noaudio' }); }
+      await paste(r.text, r.enter);
+      const words = r.text.split(/\s+/).length;
+      hist.unshift({ t: Date.now(), raw: raw.trim(), out: r.text, exe, secs: +secs.toFixed(1), ms: Date.now() - t0, words });
+      hist = hist.slice(0, KEEP);
+      fs.writeFile(histPath, JSON.stringify(hist), () => {});
+      send({ phase: 'done', words });
+    } catch (e) {
+      log('dictation: ' + e.message);
+      send({ phase: 'error', text: 'Whisper failed' });
+    } finally {
+      phase = 'idle';
+      fs.rm(wav, { force: true }, () => {});
+    }
+  }
+
+  // Apex runs: the key watch and the synthetic paste stand down until it closes
+  function watch() {
+    const g = gameOn();
+    if (g !== game) { game = g; log(`dictation ${g ? 'paused: game running' : 'back on'}`); }
+    if (g && timer) { clearInterval(timer); timer = null; cancel(); }
+    if (!g && !timer) timer = setInterval(poll, POLL);
+  }
+
+  function enable() {
+    if (timer || gameTimer) return;
+    watch();
+    gameTimer = setInterval(watch, 5000);
+    try { globalShortcut.register('Shift+Alt+Z', () => { if (hist[0] && !game) paste(hist[0].out, false); }); } catch {}
+  }
+  function disable() {
+    clearInterval(timer); clearInterval(gameTimer); timer = gameTimer = null;
+    try { globalShortcut.unregister('Shift+Alt+Z'); } catch {}
+    cancel();
+  }
+  const state = () => ({ on: !!gameTimer, game, whisper: whisper(), last: hist[0] || null, count: hist.length });
+  return { enable, disable, done, state, findWhisper };
+}
+
+module.exports = { create, findWhisper };

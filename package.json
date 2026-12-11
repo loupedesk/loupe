@@ -30,6 +30,8 @@
       "preload.js",
       "renderer.js",
       "orb.js",
+      "dictate.js",
+      "dictate-text.js",
       "sessions.js",
       "hooks.js",
       "uninstall.js",

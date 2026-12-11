@@ -5,6 +5,7 @@ One entry per release, in plain words. The version comes from package.json only.
 ## Unreleased
 
 - A new orb: the LOUPE mark's three white dots. They breathe while Claude thinks, hop while it works, pulse cyan when a thread needs you, and turn dim with a red centre when one stops. No more lines between dots, and the centre dot is no longer cyan.
+- Dictation (Windows, off by default: Settings > Dictation). Hold Left Ctrl + Left Alt, talk, let go, and the text pastes into the app in front. Local Whisper on this PC, cleanup by rules (fillers, "no wait" corrections, capitals, per-app style), "send it" presses Enter. Double tap for hands-free, Esc cancels, Shift+Alt+Z pastes the last one. Your clipboard comes back after the paste. Pauses while Apex runs.
 
 ## 0.3.8 (2026-11-28)
 

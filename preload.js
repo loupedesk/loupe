@@ -18,5 +18,7 @@ contextBridge.exposeInMainWorld('loupe', {
   onLink: cb => ipcRenderer.on('link', (_, l) => cb(l)), // a bad Claude link { state, problem }, or null
   link: a => ipcRenderer.send('link', a), // Link Claude / Repair link, or 'node' to open nodejs.org
   hushKeys: keys => ipcRenderer.invoke('hush-keys', keys), // Hush keys window: save { id, secret }, or null opens Discord's page
+  onDict: cb => ipcRenderer.on('dict', (_, m) => cb(m)), // dictation: { cmd: start|stop|cancel|lock } or { phase }
+  dictAudio: a => ipcRenderer.send('dict-audio', a), // { bytes: Uint8Array (16 kHz WAV), secs, heard }
   onMenubar: cb => ipcRenderer.on('menubar', (_, m) => cb(m)), // Mac: where app menus end and icons start
 });
