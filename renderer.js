@@ -245,8 +245,10 @@ function renderAsk(s, waiting) {
   }
   who.append(el('span', 'sp'), el('span', 'wait', waiting > 0 ? `+${waiting} waiting` : ''));
   // In Claude: a labelled pill left of the answer buttons. Hands a held ask back to the thread, then opens the session.
-  const inApp = btn('', 'go', () => { if (a.req) send('app'); window.loupe.open(s.id); });
-  inApp.innerHTML = '<svg class="i"><use href="#out"/></svg>In Claude';
+  // Codex: LOUPE can't open a Codex session yet, so In Codex hands the ask back and closes the card
+  const codex = s.agent === 'codex';
+  const inApp = btn('', 'go', () => { if (a.req) send('app'); if (codex) { dismissed.add(key); shown = null; render(last); } else window.loupe.open(s.id); });
+  inApp.innerHTML = `<svg class="i"><use href="#out"/></svg>${codex ? 'In Codex' : 'In Claude'}`;
   // ×: close the card here. A held ask goes back to Claude Code, which then asks in the thread
   const close = el('button', 'link');
   close.title = 'Dismiss';
