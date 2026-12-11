@@ -1,4 +1,5 @@
-const { app, BrowserWindow, screen, ipcMain, Tray, Menu, nativeImage, nativeTheme, shell, dialog, powerMonitor } = require('electron');
+const { app, BrowserWindow, screen, ipcMain, Tray, nativeImage, nativeTheme, shell, dialog, powerMonitor } = require('electron');
+const popups = require('./popups');
 const net = require('net');
 const fs = require('fs');
 const os = require('os');
@@ -293,17 +294,17 @@ async function linkOnce() {
   findNode();
   if (!nodeInfo.version) {
     menu();
-    const { response } = await dialog.showMessageBox({ type: 'warning', title: 'LOUPE', noLink: true, message: 'Node.js not found',
+    const { response } = await popups.ask({ type: 'warning', message: 'Node.js not found',
       detail: "Claude runs LOUPE's hooks with node. Install Node.js, then Repair link in the tray.", buttons: ['Get Node.js', 'Close'], defaultId: 0, cancelId: 1 });
     if (response === 0) getNode();
     return;
   }
   const { settings, bad } = readSettings();
-  if (bad) return dialog.showMessageBox({ type: 'error', title: 'LOUPE', message: "settings.json can't be read", detail: `${SETTINGS}\n${bad}\n\nFix the file, then Repair link.` });
-  try { writeFix(settings); } catch (e) { return dialog.showMessageBox({ type: 'error', title: 'LOUPE', message: 'Link failed', detail: e.message }); }
+  if (bad) return popups.ask({ type: 'error', message: "settings.json can't be read", detail: 'Fix the file, then Repair link.', box: `${SETTINGS}\n${bad}`, mono: true });
+  try { writeFix(settings); } catch (e) { return popups.ask({ type: 'error', message: 'Link failed', box: e.message, mono: true }); }
   const ok = await testEvent();
   menu();
-  const { response } = await dialog.showMessageBox({ type: ok ? 'info' : 'warning', title: 'LOUPE', noLink: true,
+  const { response } = await popups.ask({ type: ok ? 'info' : 'warning',
     message: ok ? 'Claude Code is linked' : 'Hooks are set, but nothing arrived',
     detail: ok ? 'A test event reached LOUPE. New Claude sessions show on the island. Sessions that are already open show after you restart them.'
       : `The test event did not reach LOUPE through ${nodeInfo.path} and ${RELAY.replace(/\\/g, '/')}. Link details has the full check.`,
@@ -319,7 +320,7 @@ function hookCheck(autoFix, onlyIfBad) {
     `node: ${node ? `${node}${MAC ? ` (${nodeInfo.path})` : ''}` : 'not found, install Node.js'}`,
     `relay: ${RELAY.replace(/\\/g, '/')}${fs.existsSync(RELAY) ? '' : ' (missing)'}`,
     bad ? `settings.json can't be read: ${bad}` : '',
-    '', ...r.events.map(e => `${e.ok ? 'ok' : e.count > 1 ? 'twice' : 'missing'}   ${e.name}`),
+    '', ...r.events.map(e => `${(e.ok ? 'ok' : e.count > 1 ? 'twice' : 'missing').padEnd(10)}${e.name}`),
     ...(r.stale.length ? ['', 'Old relay paths:', ...r.stale] : []),
     ...(r.coucou.length ? ['', 'Coucou hooks:', ...r.coucou] : []),
     '', `Last event: ${ago}`,
@@ -327,13 +328,14 @@ function hookCheck(autoFix, onlyIfBad) {
   const ok = r.ok && !!node && !bad;
   const fixable = !r.ok && !bad;
   if (onlyIfBad && ok) return;
-  (autoFix && fixable ? Promise.resolve({ response: 0 }) : dialog.showMessageBox({
-    type: ok ? 'info' : 'warning', title: 'LOUPE', message: ok ? 'Claude Code hooks are set' : 'Claude Code hooks need a look',
-    detail: lines.filter((l, i) => l || lines[i - 1]).join('\n') + (fixable ? '\n\nFix hooks backs up settings.json, removes old LOUPE and Coucou hooks and adds the 10 LOUPE hooks. Other hooks stay.' : ''),
-    buttons: fixable ? ['Fix hooks', 'Close'] : ['Close'], defaultId: 0, cancelId: fixable ? 1 : 0, noLink: true,
+  (autoFix && fixable ? Promise.resolve({ response: 0 }) : popups.ask({
+    type: ok ? 'info' : 'warning', message: ok ? 'Claude Code hooks are set' : 'Claude Code hooks need a look',
+    box: lines.filter((l, i) => l || lines[i - 1]).join('\n').trim(), mono: true,
+    detail: fixable ? 'Fix hooks backs up settings.json, removes old LOUPE and Coucou hooks and adds the 10 LOUPE hooks. Other hooks stay.' : '',
+    buttons: fixable ? ['Fix hooks', 'Close'] : ['Close'], defaultId: 0, cancelId: fixable ? 1 : 0,
   })).then(({ response }) => {
     if (!fixable || response !== 0) return;
-    try { writeFix(settings); } catch (e) { return dialog.showMessageBox({ type: 'error', title: 'LOUPE', message: 'Fix failed', detail: e.message }); }
+    try { writeFix(settings); } catch (e) { return popups.ask({ type: 'error', message: 'Fix failed', box: e.message, mono: true }); }
     menu();
     hookCheck(); // show the result
   });
@@ -349,6 +351,8 @@ function lockDown(w) {
 app.whenReady().then(() => {
   try { fs.mkdirSync(path.dirname(RELAY), { recursive: true }); fs.copyFileSync(path.join(__dirname, 'relay.js'), RELAY); }
   catch (e) { console.log('relay copy failed', e.message); }
+  // LOUPE's text is light: keep native parts (Mac material, title bars, scrollbars, field menus, pickers) dark in light mode too
+  nativeTheme.themeSource = 'dark';
   const d = screen.getPrimaryDisplay().bounds;
   win = new BrowserWindow({
     width: W, height: H, x: Math.round(d.x + (d.width - W) / 2), y: d.y,
@@ -387,7 +391,6 @@ app.whenReady().then(() => {
   // desktop). The renderer keeps it on the island's rect while open; null hides it.
   let glass = null;
   if (MAC) {
-    nativeTheme.themeSource = 'dark'; // LOUPE's text is light: keep the material dark in light mode too
     glass = new BrowserWindow({
       show: false, frame: false, resizable: false, movable: false, focusable: false, skipTaskbar: true, type: 'panel',
       vibrancy: 'hud', visualEffectState: 'active', backgroundColor: '#00000000', roundedCorners: true, hasShadow: false, width: 100, height: 100, // no shadow: it reads as part of the menu bar
@@ -498,14 +501,18 @@ app.whenReady().then(() => {
   if (MAC) trayImg.setTemplateImage(true);
   tray = new Tray(trayImg);
   tray.setToolTip('LOUPE');
+  // the corner card sits where the tray menu opens: it steps aside while the menu shows, as for the flyout
+  popups.init({ tray, lockDown, onShow: on => {
+    if (!MAC && cfg.where === 'corner') win.setOpacity(on || (flyWin && !flyWin.isDestroyed() && flyWin.isVisible()) ? 0 : 1);
+  }, keepClear: () => (!MAC && cfg.where === 'corner' ? win.getBounds() : null) }); // alerts open above the corner card
   // left click: the flyout (a click on the icon while it shows first blurs it, which hides it: don't reopen at once).
-  // Right click: a short native menu. No setContextMenu, which on the Mac would take the left click too.
+  // Right click: LOUPE's own short menu (popups.js). No setContextMenu, which on the Mac would take the left click too.
   let flyHidAt = 0;
   tray.on('click', () => {
     if (flyWin && !flyWin.isDestroyed() && flyWin.isVisible()) return flyWin.hide();
     if (Date.now() - flyHidAt > 300) openFly();
   });
-  tray.on('right-click', () => tray.popUpContextMenu(trayMenu()));
+  tray.on('right-click', () => popups.menu(trayMenu()));
   // settings are saved to userData/config.json
   const cfgPath = path.join(app.getPath('userData'), 'config.json');
   const cfg = store.load(cfgPath, { closeDelay: 5000, sound: true, volume: 0.7, goo: true });
@@ -656,25 +663,25 @@ app.whenReady().then(() => {
     sendSetup(); sendFly(); // every tray, link, Hush and update change ends here: both windows follow it
   };
   // the tray's right-click menu, built fresh each time. Everything else is in the flyout and the Settings window.
-  const trayMenu = () => Menu.buildFromTemplate([
+  const trayMenu = () => [
     { label: 'Settings…', click: () => openSetup('settings') },
     ...hushRows(),
     ...(MAC && axTrusted === false ? [{ label: 'Allow Accessibility for the menu bar slide…', click: () => {
       shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
       say('Accessibility for LOUPE', 'If LOUPE is already on in the list, select it, remove it with −, then add it back with + from Applications. Each new build needs this once.');
     } }] : []),
-    ready ? { label: `Restart to update to ${ready}`, click: () => install() }
+    ready ? { label: `Restart to update to ${ready}`, accent: true, click: () => install() }
       : { label: `Check for updates (${app.getVersion()})`, enabled: app.isPackaged, click: () => checkUpdates(true) },
     { type: 'separator' },
     { label: 'Quit LOUPE', click: () => app.quit() },
-  ]);
+  ];
   // updates: GitHub releases (package.json build.publish). Windows downloads in the background, then asks before it
   // installs (#1): "Restart to update" in a prompt once a day per version, and in the tray. Nothing installs on quit:
   // LOUPE rarely quits on its own (Windows ends it at shutdown), which is how 0.2.14 sat on a downloaded 0.3.0 (#17).
   // The Mac build is unsigned, which Squirrel.Mac refuses, so mac-update.js swaps the app in place instead; a copy it
   // can't swap (run from Downloads, or a folder it can't write) only points at the release.
   let ready = null, manual = false, told = '', checkUpdates = () => {}, install = () => {};
-  const say = (message, detail = '') => dialog.showMessageBox({ title: 'LOUPE', message, detail, noLink: true });
+  const say = (message, detail = '') => popups.ask({ message, detail });
   // a failing updater must never stop the island: everything after this (tray menu, pipe) still runs
   if (app.isPackaged) try {
     const { autoUpdater } = require('electron-updater');
@@ -689,9 +696,15 @@ app.whenReady().then(() => {
     require('./update-signature').guard(autoUpdater, { app: 'LOUPE', log: autoUpdater.logger.warn,
       sigUrl: v => `https://github.com/loupedesk/loupe/releases/download/v${v}/LOUPE-Setup-${v}.exe.sig` });
     const mac = MAC && require('./mac-update'), macApp = mac && mac.appPath();
-    let staging = false;
+    let staging = false, prog = null;
     autoUpdater.on('update-available', i => {
-      if (!MAC) return manual && say(`Downloading LOUPE ${i.version}`, 'LOUPE asks before it installs.');
+      if (!MAC) { // a check you asked for shows the download; a background one stays quiet
+        if (manual && !prog) {
+          const pg = prog = popups.progress(`Downloading LOUPE ${i.version}`, 'LOUPE asks before it installs.');
+          pg.closed.then(() => { if (prog === pg) prog = null; }); // hidden: a later check shows a new one
+        }
+        return;
+      }
       if (macApp) { // then the same steps as a Windows download: update-downloaded asks before it installs
         if (ready === i.version) return autoUpdater.emit('update-downloaded', i);
         if (staging) return;
@@ -705,24 +718,27 @@ app.whenReady().then(() => {
       }
       if (!manual && told === i.version) return;
       told = i.version;
-      dialog.showMessageBox({ title: 'LOUPE', message: `LOUPE ${i.version} is out`, buttons: ['Download', 'Later'], noLink: true })
+      popups.ask({ message: `LOUPE ${i.version} is out`, buttons: ['Download', 'Later'], defaultId: 0, cancelId: 1, quiet: !manual })
         .then(({ response }) => response === 0 && shell.openExternal('https://github.com/loupedesk/loupe/releases/latest')); // the packaged package.json has no build.publish
     });
+    autoUpdater.on('download-progress', p => prog && prog.set(p));
+    const endProg = () => { if (prog) prog.close(); prog = null; };
     autoUpdater.on('update-not-available', () => manual && say(`LOUPE ${app.getVersion()} is up to date`));
     // every check re-emits this for a download already on disk: ask at most once a day per version, unless asked
     const askedAt = {};
     autoUpdater.on('update-downloaded', i => {
+      endProg();
       ready = i.version; menu();
       if (!manual && Date.now() - (askedAt[i.version] || 0) < 24 * 3600e3) return;
       askedAt[i.version] = Date.now();
       const notes = (Array.isArray(i.releaseNotes) ? i.releaseNotes.map(n => n.note).join('\n') : String(i.releaseNotes || ''))
         .replace(/<\/(p|li|h\d)>/g, '\n').replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 600);
-      dialog.showMessageBox({ title: 'LOUPE', message: `LOUPE ${i.version} is ready`, noLink: true,
-        detail: `${notes ? notes + '\n\n' : ''}Restart LOUPE to update, now or later from the tray.`,
-        buttons: ['Restart to update', 'Later'], defaultId: 0, cancelId: 1,
+      popups.ask({ message: `LOUPE ${i.version} is ready`, box: notes,
+        detail: 'Restart LOUPE to update, now or later from the tray.',
+        buttons: ['Restart to update', 'Later'], defaultId: 0, cancelId: 1, quiet: !manual,
       }).then(({ response }) => response === 0 && install());
     });
-    autoUpdater.on('error', e => { if (manual) say('Update check failed', String(e.message || e).split('\n')[0]); manual = false; });
+    autoUpdater.on('error', e => { endProg(); if (manual) say('Update check failed', String(e.message || e).split('\n')[0]); manual = false; });
     checkUpdates = m => { manual = m; autoUpdater.checkForUpdates().catch(() => {}); };
     checkUpdates(false);
     setInterval(() => checkUpdates(false), 4 * 3600e3);
@@ -807,12 +823,8 @@ app.whenReady().then(() => {
   };
   sendFly = () => { if (flyWin && !flyWin.isDestroyed() && flyWin.isVisible()) flyWin.webContents.send('fly', flyState()); };
   const placeFly = () => {
-    const t = tray.getBounds(), d = t.width ? screen.getDisplayMatching(t) : screen.getPrimaryDisplay(), wa = d.workArea;
-    const r = t.width ? t : { x: wa.x + wa.width - 40, y: wa.y + wa.height, width: 0, height: 0 }; // an icon in the overflow has no bounds
-    const x = Math.min(Math.max(r.x + r.width / 2 - FLY_W / 2, wa.x + 8), wa.x + wa.width - FLY_W - 8);
-    const below = MAC || r.y < wa.y + wa.height / 2; // the Mac menu bar, or a taskbar on top
-    const y = below ? Math.max(wa.y, r.y + r.height) + 6 : Math.min(wa.y + wa.height, r.y) - flyH - 8;
-    flyWin.setBounds({ x: Math.round(x), y: Math.round(y), width: FLY_W, height: flyH });
+    const { x, y } = popups.anchor(FLY_W, flyH);
+    flyWin.setBounds({ x, y, width: FLY_W, height: flyH });
   };
   const showFly = () => {
     placeFly();
@@ -865,6 +877,8 @@ app.whenReady().then(() => {
   else if (needsSetup()) { cfg.setupSeen = cfg.loginSet = cfg.linkAsked = cfg.procsAsked = true; saveCfg(); sendCfg(); openSetup('first'); }
   else if (process.env.LOUPE_SETUP) openSetup(process.env.LOUPE_SETUP); // dev: open the window at launch, 'first' or 'settings'
   if (process.env.LOUPE_FLY) openFly(); // dev: open the tray flyout at launch
+  // dev: open a popup at launch: menu (the tray menu), hooks (Link details) or say (a plain alert)
+  if (process.env.LOUPE_POP) ({ menu: () => popups.menu(trayMenu()), hooks: () => hookCheck(), say: () => say('LOUPE test', 'A plain alert.') })[process.env.LOUPE_POP]?.();
   // the island's Link Claude / Repair link / Get Node.js
   ipcMain.on('link', (_, a) => (a === 'node' ? getNode() : link()));
   // the island's own sound controls, and the Processes switch
