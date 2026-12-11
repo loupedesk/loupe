@@ -53,8 +53,11 @@ test('EXIT-2: uninstall takes out only LOUPE hooks (backup first) and ~/.loupe, 
     path.join(home, '.loupe', 'relay.js'));
   const text = JSON.stringify(settings, null, 2);
   fs.writeFileSync(file, text);
+  // Codex's hooks.json gets the same treatment
+  const cdir = path.join(home, '.codex'), cfile = path.join(cdir, 'hooks.json'), cother = { Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }] };
+  fs.mkdirSync(cdir); fs.writeFileSync(cfile, JSON.stringify(hooks.codex.fix({ hooks: cother }, path.join(home, '.loupe', 'relay.js'))));
   // the real path: the app started the way build/installer.nsh starts it
-  const env = { ...process.env, USERPROFILE: home, HOME: home, LOUPE_USERDATA: path.join(home, 'ud') };
+  const env = { ...process.env, USERPROFILE: home, HOME: home, CODEX_HOME: cdir, LOUPE_USERDATA: path.join(home, 'ud') };
   await new Promise((res, rej) => spawn(require('electron'), [ROOT, '--uninstall'], { env, stdio: 'ignore' }).on('exit', res).on('error', rej));
   const after = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.ok(!JSON.stringify(after).includes('relay.js'), 'LOUPE hooks left in settings.json');
@@ -63,6 +66,8 @@ test('EXIT-2: uninstall takes out only LOUPE hooks (backup first) and ~/.loupe, 
   assert.equal(baks.length, 1);
   assert.equal(fs.readFileSync(path.join(claude, baks[0]), 'utf8'), text);
   assert.ok(!fs.existsSync(path.join(home, '.loupe')));
+  assert.deepEqual(JSON.parse(fs.readFileSync(cfile, 'utf8')).hooks, cother);
+  assert.equal(fs.readdirSync(cdir).filter(f => f.startsWith('hooks.json.bak-loupe-')).length, 1);
   // nothing of LOUPE's left: a second run changes nothing and makes no second backup
   require('../uninstall').cleanup(home);
   assert.equal(fs.readdirSync(claude).filter(f => f.startsWith('settings.json.bak-loupe-')).length, 1);
