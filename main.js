@@ -501,7 +501,7 @@ app.whenReady().then(() => {
   if (MAC) trayImg.setTemplateImage(true);
   tray = new Tray(trayImg);
   tray.setToolTip('LOUPE');
-  // the corner card sits where popups open: it steps aside while one shows, as for the flyout
+  // the corner card sits where the tray menu opens: it steps aside while the menu shows, as for the flyout
   popups.init({ tray, lockDown, onShow: on => {
     if (!MAC && cfg.where === 'corner') win.setOpacity(on || (flyWin && !flyWin.isDestroyed() && flyWin.isVisible()) ? 0 : 1);
   } });
@@ -715,7 +715,7 @@ app.whenReady().then(() => {
       }
       if (!manual && told === i.version) return;
       told = i.version;
-      popups.ask({ message: `LOUPE ${i.version} is out`, buttons: ['Download', 'Later'], defaultId: 0, cancelId: 1 })
+      popups.ask({ message: `LOUPE ${i.version} is out`, buttons: ['Download', 'Later'], defaultId: 0, cancelId: 1, quiet: !manual })
         .then(({ response }) => response === 0 && shell.openExternal('https://github.com/loupedesk/loupe/releases/latest')); // the packaged package.json has no build.publish
     });
     autoUpdater.on('download-progress', p => prog && prog.set(p));
@@ -732,7 +732,7 @@ app.whenReady().then(() => {
         .replace(/<\/(p|li|h\d)>/g, '\n').replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 600);
       popups.ask({ message: `LOUPE ${i.version} is ready`, box: notes,
         detail: 'Restart LOUPE to update, now or later from the tray.',
-        buttons: ['Restart to update', 'Later'], defaultId: 0, cancelId: 1,
+        buttons: ['Restart to update', 'Later'], defaultId: 0, cancelId: 1, quiet: !manual,
       }).then(({ response }) => response === 0 && install());
     });
     autoUpdater.on('error', e => { endProg(); if (manual) say('Update check failed', String(e.message || e).split('\n')[0]); manual = false; });
@@ -874,6 +874,8 @@ app.whenReady().then(() => {
   else if (needsSetup()) { cfg.setupSeen = cfg.loginSet = cfg.linkAsked = cfg.procsAsked = true; saveCfg(); sendCfg(); openSetup('first'); }
   else if (process.env.LOUPE_SETUP) openSetup(process.env.LOUPE_SETUP); // dev: open the window at launch, 'first' or 'settings'
   if (process.env.LOUPE_FLY) openFly(); // dev: open the tray flyout at launch
+  // dev: open a popup at launch: menu (the tray menu), hooks (Link details) or say (a plain alert)
+  if (process.env.LOUPE_POP) ({ menu: () => popups.menu(trayMenu()), hooks: () => hookCheck(), say: () => say('LOUPE test', 'A plain alert.') })[process.env.LOUPE_POP]?.();
   // the island's Link Claude / Repair link / Get Node.js
   ipcMain.on('link', (_, a) => (a === 'node' ? getNode() : link()));
   // the island's own sound controls, and the Processes switch

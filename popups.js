@@ -1,6 +1,7 @@
 // LOUPE's own alerts, update progress card and tray menu, in place of dialog.showMessageBox and the native Menu
 // (approved mock: mock-ui.html). Each is a small frameless window (popup.html) that opens where the tray flyout opens.
-// Alerts take focus (Enter, Esc) and stay until answered; one shows at a time, the rest wait in line. The menu hides on blur.
+// Alerts take focus (Enter, Esc) and stay until answered; one shows at a time, the rest wait in line. An alert nobody
+// asked for (quiet) opens without focus, so a stray Enter can't restart LOUPE mid-typing. The menu hides on blur.
 const { BrowserWindow, ipcMain, screen, app } = require('electron');
 const path = require('path');
 
@@ -29,7 +30,7 @@ function cardSpec(o) {
   const main = buttons.length > 1 ? (o.defaultId ?? 0) : -1;
   const cancelId = o.cancelId ?? (buttons.length > 1 ? buttons.length - 1 : 0);
   return { kind: 'card', message: String(o.message || ''), detail: String(o.detail || ''), box: String(o.box || ''), mono: !!o.mono,
-    dot: o.type === 'error' ? 'bad' : main >= 0 ? 'need' : '', buttons, main, cancelId, progress: !!o.progress };
+    dot: o.type === 'error' ? 'bad' : main >= 0 ? 'need' : '', buttons, main, cancelId, progress: !!o.progress, quiet: !!o.quiet };
 }
 // Menu template (Electron's shape: label, type, checked, enabled, submenu, click) -> plain rows; clicks stay here.
 const menuRows = t => t.map(i => (i.type === 'separator' ? { sep: true }
@@ -43,7 +44,7 @@ function make(kind, w, spec, done) {
   ctx.lockDown(win);
   const id = win.webContents.id;
   pops.set(id, { win, spec, done, kind, w });
-  win.on('closed', () => { pops.delete(id); ctx.onShow(pops.size > 0); });
+  win.on('closed', () => { pops.delete(id); if (kind === 'menu') ctx.onShow(false); });
   win.loadFile(path.join(__dirname, 'popup.html'));
   return win;
 }
@@ -66,7 +67,8 @@ function show(spec, res) {
 function queue(spec) {
   let res;
   const answer = new Promise(r => { res = r; });
-  const shown = new Promise(ok => { const go = () => ok(show(spec, res)); if (card) line.push(go); else go(); });
+  // the download card gives way: a new alert takes its place (closing it shows the next in line)
+  const shown = new Promise(ok => { const go = () => ok(show(spec, res)); if (card) { line.push(go); if (pops.get(card.webContents.id)?.spec.progress) card.close(); } else go(); });
   return { answer, shown };
 }
 // resolves { response } like dialog.showMessageBox; closing the card answers cancelId
@@ -108,9 +110,12 @@ function init(c) {
       // the menu window holds its submenu left of the root: the root sits on the tray icon
       const at = anchor(p.kind === 'menu' ? MENU_W : p.w, h), x = at.x - (p.w - (p.kind === 'menu' ? MENU_W : p.w));
       p.win.setBounds({ x, y: at.y, width: p.w, height: h });
+      if (process.env.LOUPE_SNAP) console.log('popup', p.kind, JSON.stringify(p.win.getBounds()), 'tray', JSON.stringify(ctx.tray.getBounds()));
       if (!p.win.isVisible()) {
+        if (p.spec.quiet) return p.win.showInactive();
         if (MAC) app.focus({ steal: true });
-        p.win.show(); p.win.focus(); ctx.onShow(true);
+        p.win.show(); p.win.focus();
+        if (p.kind === 'menu') ctx.onShow(true); // only the menu: an alert can stay up long, and the island must stay in view
       }
     } else if (a === 'pick') {
       if (p.kind === 'menu') p.done(Array.isArray(arg) ? arg.map(n => n | 0) : null);

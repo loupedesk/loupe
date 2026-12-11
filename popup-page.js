@@ -31,7 +31,7 @@
     }
     root.append(c);
     // Enter runs the main button (focused), Esc answers cancel, like the native box
-    (c.querySelector('.btn.p') || c.querySelector('.btn') || x).focus();
+    if (!S.quiet) (c.querySelector('.btn.p') || c.querySelector('.btn') || x).focus();
     addEventListener('keydown', e => { if (e.key === 'Escape') pick(S.cancelId); });
   }
 
