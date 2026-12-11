@@ -1,0 +1,58 @@
+name: Codex test
+description: Report how a LOUPE pre-release works with Codex.
+title: "Codex test: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. Install the pre-release from the [releases page](https://github.com/loupedesk/loupe/releases) (it is marked Pre-release), then:
+        1. Open LOUPE Settings (tray icon, Settings). Under Agents, click **Link Codex**.
+        2. In Codex, trust LOUPE's hooks once: the app's Settings > Hooks, or `/hooks` in the CLI.
+        3. Start a Codex session and give it a task that edits a file and runs a command.
+        4. Turn on **Answer permissions** in LOUPE and let Codex ask for one approval.
+  - type: input
+    id: version
+    attributes:
+      label: LOUPE version
+      placeholder: "0.3.16"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Computer
+      options: [Windows, Mac]
+    validations:
+      required: true
+  - type: dropdown
+    id: codex
+    attributes:
+      label: Codex
+      options: [Desktop app, CLI, Both]
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked
+      description: Tick what you saw. Leave the rest empty.
+      options:
+        - label: Link Codex finished and the card says Linked
+        - label: Codex asked me to trust the hooks, and I did
+        - label: The Codex session showed on the island with the >_ mark
+        - label: Its status line followed along (editing, running a command)
+        - label: A Codex approval showed as a card on LOUPE
+        - label: Allow or Deny on LOUPE reached Codex
+        - label: The session went quiet on the island when Codex finished
+        - label: Unlink took LOUPE's hooks out of ~/.codex/hooks.json
+  - type: textarea
+    id: broke
+    attributes:
+      label: What broke or looked wrong
+      description: What you did, what you expected, what happened. A screenshot helps.
+  - type: textarea
+    id: hooks
+    attributes:
+      label: Your ~/.codex/hooks.json (optional)
+      description: Remove anything private first.
+      render: json
