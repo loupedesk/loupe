@@ -15,10 +15,15 @@ let menuWin = null, card = null;
 // Where a w x h popup sits next to the tray icon: above a bottom taskbar, below the Mac menu bar or a top taskbar.
 function anchor(w, h) {
   const t = ctx.tray.getBounds(), d = t.width ? screen.getDisplayMatching(t) : screen.getPrimaryDisplay(), wa = d.workArea;
-  const r = t.width ? t : { x: wa.x + wa.width - 40, y: wa.y + wa.height, width: 0, height: 0 }; // an icon in the overflow has no bounds
+  // an icon in the overflow has no bounds. Mac: just after launch they can be wrong (x 0, below the screen): trust only
+  // bounds in the menu bar, else sit near its right end
+  const ok = t.width && (!MAC || t.y <= wa.y);
+  const r = ok ? t : { x: wa.x + wa.width - (MAC ? 200 : 40), y: wa.y + wa.height, width: 0, height: 0 };
   const x = Math.min(Math.max(r.x + r.width / 2 - w / 2, wa.x + 8), wa.x + wa.width - w - 8);
   const below = MAC || r.y < wa.y + wa.height / 2;
-  const y = below ? Math.max(wa.y, r.y + r.height) + 6 : Math.min(wa.y + wa.height, r.y) - h - 8;
+  // the Mac menu bar ends where the work area starts, whatever y the icon reports
+  const y0 = MAC ? wa.y + 6 : below ? Math.max(wa.y, r.y + r.height) + 6 : Math.min(wa.y + wa.height, r.y) - h - 8;
+  const y = Math.min(Math.max(y0, wa.y), wa.y + wa.height - h); // never off screen
   return { x: Math.round(x), y: Math.round(y), below };
 }
 const below = () => anchor(0, 0).below;
