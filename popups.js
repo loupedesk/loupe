@@ -2,7 +2,9 @@
 // (approved mock: mock-ui.html). Each is a small frameless window (popup.html) that opens where the tray flyout opens.
 // Alerts take focus (Enter, Esc) and stay until answered; one shows at a time, the rest wait in line. An alert nobody
 // asked for (quiet) opens without focus, so a stray Enter can't restart LOUPE mid-typing. The menu hides on blur.
-const { BrowserWindow, ipcMain, screen, app } = require('electron');
+// plain node (the tests) gets no electron: require('electron') there downloads the binary, and two test files doing it
+// at once corrupt it (EXIT-2 then spawns a half-written app)
+const { BrowserWindow, ipcMain, screen, app } = process.versions.electron ? require('electron') : {};
 const path = require('path');
 
 const MAC = process.platform === 'darwin';
