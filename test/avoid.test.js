@@ -43,8 +43,9 @@ test('a rect still morphing is never sampled', () => {
   b.set(pill, 440);
   assert.strictEqual(b.get(900), null); // settled only 460 ms ago
   assert.deepStrictEqual(b.get(1040), pill);
-  b.set({ ...pill }, 1100); // the same rect again keeps its age
-  assert.deepStrictEqual(b.get(1100), pill);
+  const got = b.get(1040);
+  b.set({ ...pill }, 1100); // the same rect again keeps its age, and is the same object (main.js under() compares them)
+  assert.strictEqual(b.get(1100), got);
   b.set(null, 1200); // open again: nothing to sample
   assert.strictEqual(b.get(5000), null);
 });

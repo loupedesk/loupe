@@ -23,7 +23,7 @@ function cornerSteps(step = 40, up = 6, left = 10) {
 function steady(ms = 600) {
   let rect = null, at = 0, key = '';
   return {
-    set(r, now) { const k = JSON.stringify(r); if (k !== key) { key = k; at = now; } rect = r; },
+    set(r, now) { const k = JSON.stringify(r); if (k !== key) { key = k; at = now; rect = r; } }, // same rect: same object, same age
     get: now => (rect && now - at >= ms ? rect : null),
   };
 }

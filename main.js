@@ -604,9 +604,11 @@ app.whenReady().then(() => {
       w.postMessage({ id, ...req });
     });
     // controls under a DIP rect, as DIP x runs: rows across its middle and near its bottom edge (physical px for UIA)
+    // An answer that comes back after the island opened, moved or changed shape is about a rect that is gone: no answer.
     const under = async (r, step) => {
-      const p = screen.dipToScreenRect(null, r);
+      const p = screen.dipToScreenRect(null, r), was = box.get(Date.now());
       const runs = await probe({ rows: [p.y + p.height * 0.5, p.y + p.height - 3], x0: p.x, x1: p.x + p.width, step });
+      if (hovering || box.get(Date.now()) !== was) return null;
       return runs && runs.map(([l, rr]) => { const q = screen.screenToDipRect(null, { x: l, y: p.y, width: rr - l, height: 1 }); return [q.x, q.x + q.width]; });
     };
     // board B's slide: .6 s, ease out
