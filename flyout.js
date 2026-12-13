@@ -29,7 +29,7 @@ function paint() {
     return b;
   }));
   for (const t of document.querySelectorAll('.qt')) t.setAttribute('aria-pressed', String(!!S.cfg[t.dataset.k]));
-  $('#where').hidden = S.mac; // Where is Windows only
+  $('#where').hidden = S.mac && S.notch; // the Mac notch has one spot; an external display picks top or corner
   for (const b of document.querySelectorAll('.ws button')) b.setAttribute('aria-pressed', String(S.cfg.where === b.dataset.w));
   $('#snd').textContent = S.cfg.sound ? 'On' : 'Off';
   $('#hush').hidden = S.hush === null; // Windows only

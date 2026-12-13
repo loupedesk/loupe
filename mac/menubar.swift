@@ -1,6 +1,7 @@
 // LOUPE menu bar watcher (Mac). Prints one JSON line whenever it changes:
-//   {"trusted":true,"right":732,"status":1068,"front":"com.apple.dt.Xcode"}
+//   {"trusted":true,"right":732,"status":1068,"fs":false,"front":"com.apple.dt.Xcode"}
 // right: where the front app's menus end, status: where the menu bar icons start (global points, main screen).
+// fs: the front app's focused window is full screen (no menu bar, so LOUPE moves off its toolbar).
 // front: the front app's bundle id, which needs no Accessibility (LOUPE goes quiet while Claude is in front).
 // LOUPE moves its left ear out of the way when an app's menus reach it. Needs Accessibility for LOUPE.
 import AppKit
@@ -28,6 +29,13 @@ func menusRight() -> Int {
   guard let bar = attr(el, kAXMenuBarAttribute) else { return 0 }
   return Int(frames(bar as! AXUIElement).filter { $0.minX < screenW }.map { $0.maxX }.max() ?? 0)
 }
+func fullScreen() -> Bool {
+  guard let app = NSWorkspace.shared.frontmostApplication else { return false }
+  let el = AXUIElementCreateApplication(app.processIdentifier)
+  AXUIElementSetMessagingTimeout(el, 0.25)
+  guard let w = attr(el, kAXFocusedWindowAttribute) else { return false }
+  return (attr(w as! AXUIElement, "AXFullScreen") as? Bool) ?? false
+}
 var statusCache = 0, statusAt = Date.distantPast
 func statusLeft() -> Int {
   if Date().timeIntervalSince(statusAt) < 3 { return statusCache }
@@ -53,7 +61,7 @@ func tick() {
   let trusted = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: !asked] as CFDictionary)
   asked = true
   let front = (NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "").replacingOccurrences(of: "\"", with: "")
-  let line = trusted ? "{\"trusted\":true,\"right\":\(menusRight()),\"status\":\(statusLeft()),\"front\":\"\(front)\"}"
+  let line = trusted ? "{\"trusted\":true,\"right\":\(menusRight()),\"status\":\(statusLeft()),\"fs\":\(fullScreen()),\"front\":\"\(front)\"}"
     : "{\"trusted\":false,\"front\":\"\(front)\"}"
   if line != last { last = line; print(line); fflush(stdout) }
 }

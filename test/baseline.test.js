@@ -291,7 +291,8 @@ test('ABU-13: main, not the page, decides what the page may change or kill', () 
   assert.deepStrictEqual(ipc.flyPatch('sound', false, all), { sound: false });
   assert.deepStrictEqual(ipc.flyPatch('hush', true, all), { hush: true });
   assert.deepStrictEqual(ipc.flyPatch('where', 'corner', all), { where: 'corner' });
-  for (const [k, v, o] of [['goo', true, all], ['procs', true, all], ['login', true, all], ['closeDelay', 600, all], ['where', 'left', all], ['where', 'corner', { ...all, mac: true }],
+  assert.deepStrictEqual(ipc.flyPatch('where', 'top', { ...all, mac: true }), { where: 'top' });
+  for (const [k, v, o] of [['goo', true, all], ['procs', true, all], ['login', true, all], ['closeDelay', 600, all], ['where', 'left', all], ['where', 'above', { ...all, mac: true }],
     ['volume', 1, all], ['__proto__', true, all], ['constructor', true, all], ['sound', 'off', all], ['hush', true, { packaged: true }]])
     assert.strictEqual(ipc.flyPatch(k, v, o), null, `${k}=${v}`);
   assert.match(main, /if \(!fromFly\(e\)\) return null;\r?\n    const p = ipc\.flyPatch\(/);
