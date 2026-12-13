@@ -2,6 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.18 (2026-12-12)
+
+- Windows, island in the bottom right: alerts (like "LOUPE is ready") now sit just above the session card, not halfway up the screen.
+
 ## 0.3.17 (2026-12-12)
 
 - Mac on a screen with no notch (an external display): no more fake notch with the project and status spread apart. Where in the tray picks Bottom right (the default) or Top.
