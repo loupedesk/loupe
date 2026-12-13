@@ -511,10 +511,15 @@ app.whenReady().then(() => {
   if (MAC) trayImg.setTemplateImage(true);
   tray = new Tray(trayImg);
   tray.setToolTip('LOUPE');
+  let islandBox = null; // Windows: the closed island's rect, from the renderer (island-rect below); null while open
   // the corner card sits where the tray menu opens: it steps aside while the menu shows, as for the flyout
   popups.init({ tray, lockDown, onShow: on => {
     if (inCorner()) win.setOpacity(on || (flyWin && !flyWin.isDestroyed() && flyWin.isVisible()) ? 0 : 1);
-  }, keepClear: () => (inCorner() ? win.getBounds() : null) }); // alerts open above the corner card
+  }, keepClear: () => { // alerts open above the corner card: the card you see, not its whole 760 x 460 window
+    if (!inCorner()) return null;
+    const o = win.getBounds(), z = win.webContents.getZoomFactor(), r = islandBox; // r: CSS px in the window
+    return r ? { x: Math.round(o.x + r.x * z), y: Math.round(o.y + r.y * z), width: Math.round(r.w * z), height: Math.round(r.h * z) } : o;
+  } });
   // left click: the flyout (a click on the icon while it shows first blurs it, which hides it: don't reopen at once).
   // Right click: LOUPE's own short menu (popups.js). No setContextMenu, which on the Mac would take the left click too.
   let flyHidAt = 0;
@@ -583,7 +588,7 @@ app.whenReady().then(() => {
   if (!MAC) {
     const { clearSpot, cornerSteps } = require('./avoid');
     let rect = null, worker = null, wid = 0, busy = false, broken = false, tween = null, lastKey = '', lastAt = 0, lastSpot = '', card = null;
-    ipcMain.on('island-rect', (e, r) => { if (e.sender === win.webContents) rect = r; });
+    ipcMain.on('island-rect', (e, r) => { if (e.sender === win.webContents) rect = islandBox = r; });
     // one request at a time; a worker silent for 3 s is dropped (a hung app) and a fresh one starts next time
     const probe = req => new Promise(res => {
       if (!worker) {
