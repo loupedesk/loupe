@@ -562,7 +562,7 @@ app.whenReady().then(() => {
     if (!MAC) win.webContents.setZoomFactor(cfg.size === 'small' ? 0.85 : 1); // tray Size (#10); the notch keeps its fit
     if (win.isDestroyed()) return;
     const spot = place();
-    win.webContents.send('config', { ...cfg, spot, orb: MAC && spot === 'corner', procsOk: !MAC });
+    win.webContents.send('config', { ...cfg, spot, orb: MAC && spot === 'corner', menubar: MAC && !notchNow && spot === '', procsOk: !MAC });
   };
   const saveCfg = () => store.save(cfgPath, cfg);
   // Hush add-on (Windows, hush.js). LOUPE owns its startup, so it rides on LOUPE's own. hushHeld(): is Hush's per-login lock

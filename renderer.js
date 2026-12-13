@@ -318,6 +318,7 @@ window.loupe.onConfig(c => {
   document.body.classList.toggle('goo-on', c.goo);
   document.documentElement.classList.toggle('dock', c.spot === 'dock');
   document.documentElement.classList.toggle('corner', c.spot === 'corner');
+  document.documentElement.classList.toggle('menubar', !!c.menubar); // Mac top, no notch: fits the menu bar
   document.documentElement.classList.toggle('orb', !!c.orb); // Mac corner: the orb alone until a session needs you
   document.documentElement.classList.toggle('glass-dark', (c.glass || 'dark') === 'dark');
   document.documentElement.classList.toggle('glass-solid', c.glass === 'solid');
