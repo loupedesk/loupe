@@ -578,7 +578,7 @@ app.whenReady().then(() => {
     if (!MAC) win.webContents.setZoomFactor(cfg.size === 'small' ? 0.85 : 1); // tray Size (#10); the notch keeps its fit
     if (win.isDestroyed()) return;
     const spot = place();
-    win.webContents.send('config', { ...cfg, spot, orb: spot === 'corner' && (MAC || avoid.orb), menubar: MAC && !notchNow && spot === '', procsOk: !MAC });
+    win.webContents.send('config', { ...cfg, spot, orb: spot === 'corner' && avoid.orb, menubar: MAC && !notchNow && spot === '', procsOk: !MAC });
   };
   const saveCfg = () => store.save(cfgPath, cfg);
   // Windows: keep off the front app's controls. About once a second UI Automation (uia.js, in a worker) says which
