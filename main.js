@@ -586,9 +586,10 @@ app.whenReady().then(() => {
   // own cfg.dx), back home once it clears. Corner: fold to the orb, then step up or left. Nothing is sampled while
   // the island is hidden, open, hovered or sliding, and no answer means stay put.
   if (!MAC) {
-    const { clearSpot, cornerSteps } = require('./avoid');
-    let rect = null, worker = null, wid = 0, busy = false, broken = false, tween = null, lastKey = '', lastAt = 0, lastSpot = '', card = null;
-    ipcMain.on('island-rect', (e, r) => { if (e.sender === win.webContents) rect = islandBox = r; });
+    const { clearSpot, cornerSteps, steady } = require('./avoid');
+    const box = steady(); // the closed island's rect once it holds still: never one caught mid-morph
+    let worker = null, wid = 0, busy = false, broken = false, tween = null, lastKey = '', lastAt = 0, lastSpot = '', card = null;
+    ipcMain.on('island-rect', (e, r) => { if (e.sender === win.webContents) box.set(islandBox = r, Date.now()); });
     // one request at a time; a worker silent for 3 s is dropped (a hung app) and a fresh one starts next time
     const probe = req => new Promise(res => {
       if (!worker) {
@@ -603,9 +604,11 @@ app.whenReady().then(() => {
       w.postMessage({ id, ...req });
     });
     // controls under a DIP rect, as DIP x runs: rows across its middle and near its bottom edge (physical px for UIA)
+    // An answer that comes back after the island opened, moved or changed shape is about a rect that is gone: no answer.
     const under = async (r, step) => {
-      const p = screen.dipToScreenRect(null, r);
+      const p = screen.dipToScreenRect(null, r), was = box.get(Date.now());
       const runs = await probe({ rows: [p.y + p.height * 0.5, p.y + p.height - 3], x0: p.x, x1: p.x + p.width, step });
+      if (hovering || box.get(Date.now()) !== was) return null;
       return runs && runs.map(([l, rr]) => { const q = screen.screenToDipRect(null, { x: l, y: p.y, width: rr - l, height: 1 }); return [q.x, q.x + q.width]; });
     };
     // board B's slide: .6 s, ease out
@@ -622,6 +625,7 @@ app.whenReady().then(() => {
     const orb = on => { if (avoid.orb !== on) { avoid.orb = on; sendCfg(); } };
     const tick = async () => {
       if (win.isDestroyed()) return;
+      const rect = box.get(Date.now());
       const f = front(); // full screen: a window over the whole display that isn't the desktop or the taskbar
       const full = !!f && f.covers && !f.topmost && !/^(Progman|WorkerW|Shell_TrayWnd)$/.test(f.cls);
       if (full !== fsFront) { fsFront = full; sendCfg(); }
