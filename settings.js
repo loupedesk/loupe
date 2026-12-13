@@ -14,7 +14,7 @@ const I = {
 const BAD = ['none', 'broken', 'node'];
 let S = null, mode = new URLSearchParams(location.search).get('mode') === 'first' ? 'first' : 'settings', step = 1;
 
-// the tray's checkboxes as cards; Processes and Hush are Windows only, the login item only in the installed app
+// the tray's checkboxes as cards; Processes is Windows only, the login item only in the installed app
 const feats = () => [
   { k: 'answerQuestions', n: 'Answer questions', ic: 'q', d: 'Questions wait on the island and hide from the thread until you answer.' },
   { k: 'answerOnIsland', n: 'Answer permissions', ic: 'perm', d: 'Allow or deny on the island. The thread waits until you pick.' },
@@ -24,7 +24,7 @@ const feats = () => [
   ...(S.packaged ? [{ k: 'login', n: S.mac ? 'Open at Login' : 'Start with Windows', ic: 'auto',
     d: S.mac ? 'LOUPE opens when you log in and sits in the menu bar.' : 'LOUPE opens with Windows and sits in the tray.' }] : []),
 ];
-const HUSH = { k: 'hush', n: 'Hush', ic: 'hush', d: 'Mutes Discord while you dictate to the Claude app or LOUPE, and unmutes only if it did the muting.' };
+const HUSH = () => ({ k: 'hush', n: 'Hush', ic: 'hush', d: `Mutes Discord while you dictate to the Claude app${S.mac ? '' : ' or LOUPE'}, and unmutes only if it did the muting.` });
 const on = k => (k === 'login' ? !!S.login : !!S.cfg[k]);
 const svg = (k, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
 const tg = f => `<button class="tg" data-k="${f.k}" aria-pressed="${on(f.k)}" aria-label="${f.n}"></button>`;
@@ -36,7 +36,7 @@ function paint() {
   if (!S) return;
   document.body.classList.toggle('mac', S.mac);
   $('#first').hidden = mode !== 'first'; $('#settings').hidden = mode !== 'settings';
-  const F = feats(), html = F.map(f => card(f)).join('') + (S.hush ? card(HUSH, true) : '');
+  const F = feats(), html = F.map(f => card(f)).join('') + (S.hush ? card(HUSH(), true) : '');
   $('#fr-cards').innerHTML = html; $('#set-cards').innerHTML = html;
   $('#tiles').innerHTML = F.map(f => `<div class="tile${on(f.k) ? ' on' : ''}" title="${f.n}">${svg(f.ic, 28)}</div>`).join('');
   $('#cap').textContent = `${F.filter(f => on(f.k)).length} of ${F.length} on`;

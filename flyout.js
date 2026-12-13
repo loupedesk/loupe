@@ -32,7 +32,7 @@ function paint() {
   $('#where').hidden = S.mac && S.notch; // the Mac notch has one spot; an external display picks top or corner
   for (const b of document.querySelectorAll('.ws button')) b.setAttribute('aria-pressed', String(S.cfg.where === b.dataset.w));
   $('#snd').textContent = S.cfg.sound ? 'On' : 'Off';
-  $('#hush').hidden = S.hush === null; // Windows only
+  $('#hush').hidden = S.hush === null; // null: this LOUPE has no Hush add-on
   if (S.hush !== null) $('#hush-s').textContent = cap(S.hush);
   $('#ver').textContent = S.ready ? `${S.version} → ${S.ready}` : S.version;
   $('#upd').hidden = !S.ready;

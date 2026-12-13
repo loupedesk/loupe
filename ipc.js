@@ -10,7 +10,7 @@ const killList = pids => (Array.isArray(pids) ? pids : []).map(String).filter(p 
 const CHOICES = { where: ['top', 'above', 'corner'], glass: ['clear', 'dark', 'solid'], size: ['small', 'normal'], closeDelay: [0, 150, 300, 600, 1000, 2000, 5000],
   dictKey: ['rctrl', 'ralt', 'lctrl+lalt', 'lctrl+lwin'], dictMode: ['toggle', 'hold'] };
 const TOGGLES = ['answerQuestions', 'answerOnIsland', 'procs', 'sound', 'goo', 'hush', 'login', 'dictate'];
-const WINDOWS_ONLY = ['size', 'procs', 'hush', 'dictate', 'dictKey', 'dictMode'];
+const WINDOWS_ONLY = ['size', 'procs', 'dictate', 'dictKey', 'dictMode'];
 function setupPatch(k, v, { mac = false, packaged = false, hush = false } = {}) {
   if (mac && WINDOWS_ONLY.includes(k)) return null;
   if (mac && k === 'where' && v === 'above') return null; // Mac: top or corner (no notch); the notch ignores it
