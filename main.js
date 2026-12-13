@@ -48,7 +48,7 @@ if (MAC) app.dock.hide(); // the packaged app has LSUIElement; this covers npm s
 else app.setAppUserModelId('com.juliangigola.loupe'); // Windows groups its icon and notifications under LOUPE
 
 // Mac: the notch's size in points, from NSScreen (macOS 12+). LOUPE_NOTCH=WxH forces it, also on Windows to preview.
-// No notch: a notch-sized island over the middle of the menu bar.
+// No notch (an external display is the main one): null, and LOUPE uses the top pill or the corner card instead.
 function notch() {
   if (process.env.LOUPE_NOTCH) { const [w, h] = process.env.LOUPE_NOTCH.split('x').map(Number); return { w, h }; }
   if (!MAC) return null;
@@ -58,8 +58,7 @@ function notch() {
       'JSON.stringify({ h: s.safeAreaInsets.top, w: s.frame.size.width - l.size.width - r.size.width })'], { encoding: 'utf8', timeout: 3000 }));
     if (n.h > 0 && n.w > 0) return { w: Math.round(n.w), h: Math.round(n.h) };
   } catch {}
-  const d = screen.getPrimaryDisplay();
-  return { w: 180, h: d.workArea.y - d.bounds.y || 24 }; // menu bar height; 0 when it auto-hides
+  return null;
 }
 
 // Returns () => true while the foreground window is someone else's topmost window covering the whole
@@ -384,8 +383,11 @@ app.whenReady().then(() => {
   win.on('always-on-top-changed', raise);
   setInterval(raise, 5000); // events cover most cases; this catches an overlay closing
   win.setIgnoreMouseEvents(true, { forward: true });
-  const n = notch();
-  win.loadFile('index.html', n ? { query: { notch: `${n.w}x${n.h}` } } : {});
+  // the main display can change (the MacBook alone has a notch, an external one doesn't): reload in the other shape
+  let notchNow = notch();
+  const loadIsland = () => win.loadFile('index.html', notchNow ? { query: { notch: `${notchNow.w}x${notchNow.h}` } } : {});
+  loadIsland();
+  let fullScreen = false; // Mac: the front app's window is full screen (menu bar helper)
 
   // Mac: the open panel's surface is a native frosted window just under LOUPE's own (a web page can't blur the
   // desktop). The renderer keeps it on the island's rect while open; null hides it.
@@ -427,6 +429,7 @@ app.whenReady().then(() => {
           if (process.env.LOUPE_SNAP) console.log('menubar', l);
           if (axTrusted !== !!m.trusted) { axTrusted = !!m.trusted; try { menu(); } catch {} }
           if (typeof m.front === 'string') setFront(m.front === 'com.anthropic.claudefordesktop');
+          if (typeof m.fs === 'boolean' && m.fs !== fullScreen) { fullScreen = m.fs; if (!notchNow) sendCfg(); }
           if (m.trusted) { lastMenubar = m; send(); }
         } catch {}
       });
@@ -503,8 +506,8 @@ app.whenReady().then(() => {
   tray.setToolTip('LOUPE');
   // the corner card sits where the tray menu opens: it steps aside while the menu shows, as for the flyout
   popups.init({ tray, lockDown, onShow: on => {
-    if (!MAC && cfg.where === 'corner') win.setOpacity(on || (flyWin && !flyWin.isDestroyed() && flyWin.isVisible()) ? 0 : 1);
-  }, keepClear: () => (!MAC && cfg.where === 'corner' ? win.getBounds() : null) }); // alerts open above the corner card
+    if (inCorner()) win.setOpacity(on || (flyWin && !flyWin.isDestroyed() && flyWin.isVisible()) ? 0 : 1);
+  }, keepClear: () => (inCorner() ? win.getBounds() : null) }); // alerts open above the corner card
   // left click: the flyout (a click on the icon while it shows first blurs it, which hides it: don't reopen at once).
   // Right click: LOUPE's own short menu (popups.js). No setContextMenu, which on the Mac would take the left click too.
   let flyHidAt = 0;
@@ -522,8 +525,14 @@ app.whenReady().then(() => {
   // where: 'top' = top of the main display, 'above' = bottom edge of the display stacked above it (falls back to 'top'),
   // 'corner' = a card in the main display's bottom right, 12 px inside the work area (above the taskbar).
   // Returns the spot the renderer shapes the island for: 'dock', 'corner' or ''.
+  // Mac without a notch: 'corner' (default) or 'top'; top steps down to the corner while an app is full screen
+  // or the menu bar hides, so it never sits on an app's toolbar.
+  const menuBarHidden = () => { const d = screen.getPrimaryDisplay(); return d.workArea.y === d.bounds.y; };
+  const whereNow = () => MAC ? (cfg.where === 'top' ? 'top' : 'corner') : cfg.where || 'top';
+  const inCorner = () => MAC ? !notchNow && (cfg.where !== 'top' || fullScreen || menuBarHidden()) : cfg.where === 'corner';
   const place = () => {
-    if (!MAC && cfg.where === 'corner') {
+    if (win.isDestroyed()) return '';
+    if (inCorner()) {
       const wa = screen.getPrimaryDisplay().workArea;
       win.setBounds({ x: wa.x + wa.width - W - 12, y: wa.y + wa.height - H - 12, width: W, height: H });
       return 'corner';
@@ -537,12 +546,23 @@ app.whenReady().then(() => {
     win.setBounds({ x: Math.round(d.x + (d.width - W) / 2 + dx), y: up ? d.y + d.height - H : d.y, width: W, height: H });
     return up ? 'dock' : '';
   };
-  screen.on('display-added', () => { place(); sendCfg(); });
-  screen.on('display-removed', () => { place(); sendCfg(); });
-  screen.on('display-metrics-changed', () => { place(); sendCfg(); });
+  let shapeT = null;
+  const displays = () => {
+    if (win.isDestroyed()) return;
+    place(); sendCfg();
+    if (MAC) { clearTimeout(shapeT); shapeT = setTimeout(() => { // notch() asks osascript: once things settle
+      const n = notch();
+      if (!!n !== !!notchNow || (n && (n.w !== notchNow.w || n.h !== notchNow.h))) { notchNow = n; loadIsland(); }
+    }, 800); }
+  };
+  screen.on('display-added', displays);
+  screen.on('display-removed', displays);
+  screen.on('display-metrics-changed', displays);
   const sendCfg = () => {
     if (!MAC) win.webContents.setZoomFactor(cfg.size === 'small' ? 0.85 : 1); // tray Size (#10); the notch keeps its fit
-    win.webContents.send('config', { ...cfg, spot: place(), procsOk: !MAC });
+    if (win.isDestroyed()) return;
+    const spot = place();
+    win.webContents.send('config', { ...cfg, spot, orb: MAC && spot === 'corner', procsOk: !MAC });
   };
   const saveCfg = () => store.save(cfgPath, cfg);
   // Hush add-on (Windows, hush.js). LOUPE owns its startup, so it rides on LOUPE's own. hushHeld(): is Hush's per-login lock
@@ -751,7 +771,7 @@ app.whenReady().then(() => {
       login: app.isPackaged ? app.getLoginItemSettings().openAtLogin : null,
       link: { state: L.state, line: linkLine(L.state), problem: L.problem },
       cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, procs: !!cfg.procs, sound: !!cfg.sound,
-        goo: !!cfg.goo, hush: !!cfg.hush, where: cfg.where || 'top', glass: cfg.glass || 'dark', size: cfg.size || 'normal',
+        goo: !!cfg.goo, hush: !!cfg.hush, where: whereNow(), glass: cfg.glass || 'dark', size: cfg.size || 'normal',
         closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0), dictate: !!cfg.dictate,
         dictKey: cfg.dictKey || 'rctrl', dictMode: cfg.dictMode || 'toggle' },
       dict: dict ? (st => ({ whisper: st.whisper && path.basename(st.whisper.model), keys: st.keys, game: st.game, pasteLastOk: st.pasteLastOk }))(dict.state()) : null };
@@ -818,7 +838,7 @@ app.whenReady().then(() => {
     const dot = ['need', 'work', 'think'].find(st => rows.some(r => r.state === st)) || (bad ? 'need' : 'idle');
     return { dot, rows, version: app.getVersion(), ready, mac: MAC,
       link: { bad, line: bad ? `${linkLine(L.state)} · ${FIX[L.state]}` : linkLine(L.state) },
-      cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, sound: !!cfg.sound, hush: !!cfg.hush, where: cfg.where || 'top' },
+      cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, sound: !!cfg.sound, hush: !!cfg.hush, where: whereNow() }, notch: !!notchNow,
       hush: hush ? (cfg.hush ? hushWord() : 'off') : null };
   };
   sendFly = () => { if (flyWin && !flyWin.isDestroyed() && flyWin.isVisible()) flyWin.webContents.send('fly', flyState()); };
@@ -843,7 +863,7 @@ app.whenReady().then(() => {
     flyWin.on('blur', () => { if (process.env.LOUPE_FLY) return; flyHidAt = Date.now(); flyWin.hide(); });
     flyWin.on('closed', () => { flyWin = null; });
     // the corner card sits where the flyout opens: it steps aside while the flyout shows
-    flyWin.on('show', () => { if (!MAC && cfg.where === 'corner') win.setOpacity(0); });
+    flyWin.on('show', () => { if (inCorner()) win.setOpacity(0); });
     flyWin.on('hide', () => win.setOpacity(1));
   }
   const fromFly = e => flyWin && !flyWin.isDestroyed() && e.sender === flyWin.webContents;

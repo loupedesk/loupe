@@ -51,6 +51,11 @@
   .corner.glass-solid .wrap:has(.idle) .goo { opacity: 1; }
   .corner .body { width: 372px; }
   .corner .sess { grid-template-columns: 1fr; }
+  /* html.orb (Mac corner, no notch): only the orb, a round button, while you work in another app. A session that
+     needs you (or dictation) brings back the project and the cyan verb. */
+  .orb .island:not(.open):not(.dict):not(:has(.verb.need)) { padding: 8px; border-radius: 50%; }
+  .orb .island:not(.open):not(.dict):not(:has(.verb.need)) .mini > :not(.side), .orb .island:not(.open):not(.dict):not(:has(.verb.need)) .proj { display: none; }
+  .orb .wrap:not(:has(.open)):not(:has(.dict)):not(:has(.verb.need)) .goo .main { border-radius: 50%; }
   .island .tile { background: rgba(255,255,255,.05); }
   .island .code { background: rgba(0,0,0,.25); }
   .island .r.go:hover { background: rgba(255,255,255,.045); }
