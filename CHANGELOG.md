@@ -2,8 +2,9 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
-## 0.3.19 (not released yet)
+## 0.3.19 (2026-12-13)
 
+- Windows: the island no longer jumps or folds for a second after it closes, for example when you click to answer in Claude or with a long Processes list.
 - Mac: LOUPE runs Hush too, so Discord mutes while you dictate with one menu bar icon. Turn on the Hush tile in the panel. LOUPE downloads the signed Hush release (1.8.0 or later), checks its signature and runs it on the Mac's own Python 3. Right click has the same Hush row as Windows: Pause, Quiet mute, Discord keys and updates.
 - With the Hush menu bar app installed too, LOUPE takes Hush in once, and the app (1.8.0 or later) steps aside within a few seconds.
 
