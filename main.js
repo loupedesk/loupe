@@ -61,24 +61,28 @@ function notch() {
   return null;
 }
 
-// Returns () => true while the foreground window is someone else's topmost window covering the whole
-// display LOUPE sits on, e.g. the Snipping Tool's dimmed overlay. Raising over it breaks the snip.
-function overlayCheck(own) {
+// Returns () => the foreground window when it is someone else's: { h, rect, covers, topmost, cls }. covers: it spans the
+// whole display LOUPE sits on, taskbar included. A topmost one is an overlay like the Snipping Tool's dimmed screen
+// (raising over it breaks the snip); any other is a full-screen app. cls (its window class) is read only when it covers.
+function frontCheck(own) {
   const koffi = require('koffi');
   const user32 = koffi.load('user32.dll');
   const RECT = koffi.struct('RECT', { left: 'int32', top: 'int32', right: 'int32', bottom: 'int32' });
   const fg = user32.func('intptr_t __stdcall GetForegroundWindow()');
   const exStyle = user32.func('intptr_t __stdcall GetWindowLongPtrW(intptr_t hwnd, int index)');
   const rectOf = user32.func('bool __stdcall GetWindowRect(intptr_t hwnd, _Out_ RECT *rect)');
+  const clsOf = user32.func('int __stdcall GetClassNameW(intptr_t hwnd, _Out_ void *buf, int n)');
   const mine = Number(own.getNativeWindowHandle().readBigUInt64LE(0));
   return () => {
     const h = Number(fg());
-    if (!h || h === mine || !(Number(exStyle(h, -20 /* GWL_EXSTYLE */)) & 0x8 /* WS_EX_TOPMOST */)) return false;
     const r = {};
-    if (!rectOf(h, r)) return false;
+    if (!h || h === mine || !rectOf(h, r)) return null;
     const d = screen.getDisplayMatching(own.getBounds());
     const p = screen.dipToScreenRect(own, d.bounds); // physical px, like GetWindowRect
-    return r.left <= p.x && r.top <= p.y && r.right >= p.x + p.width && r.bottom >= p.y + p.height;
+    const covers = r.left <= p.x && r.top <= p.y && r.right >= p.x + p.width && r.bottom >= p.y + p.height;
+    const buf = Buffer.alloc(512), n = covers ? clsOf(h, buf, 256) : 0;
+    return { h, rect: [r.left, r.top, r.right, r.bottom], covers, cls: buf.toString('utf16le', 0, n * 2),
+      topmost: !!(Number(exStyle(h, -20 /* GWL_EXSTYLE */)) & 0x8 /* WS_EX_TOPMOST */) };
   };
 }
 
@@ -369,7 +373,8 @@ app.whenReady().then(() => {
   if (MAC) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   // Windows drops topmost when other apps take focus or raise their own topmost windows: re-assert it,
   // except over a full-screen topmost window in front (the Snipping Tool overlay, a full-screen game)
-  const coveredByOverlay = MAC ? () => false : overlayCheck(win);
+  const front = MAC ? () => null : frontCheck(win);
+  const coveredByOverlay = () => { const f = front(); return !!f && f.covers && f.topmost; };
   let held = false;
   const raise = () => {
     if (win.isDestroyed()) return;
@@ -453,7 +458,9 @@ app.whenReady().then(() => {
   // a fast exit can leave the whole window between two mouse events, and then the island never gets mouseleave
   // and the panel stays open. While hovered, check the cursor and send the leave ourselves.
   let hoverPoll = null;
+  let hovering = false; // the cursor is on the island: it never slides out from under it (avoid, below)
   ipcMain.on('hover', (_, on) => {
+    hovering = on;
     win.setIgnoreMouseEvents(!on, { forward: true });
     clearInterval(hoverPoll); hoverPoll = null;
     if (on && !process.env.LOUPE_NOPOLL) hoverPoll = setInterval(() => { // LOUPE_NOPOLL: dev snaps with a synthetic hover
@@ -529,12 +536,16 @@ app.whenReady().then(() => {
   // or the menu bar hides, so it never sits on an app's toolbar.
   const menuBarHidden = () => { const d = screen.getPrimaryDisplay(); return d.workArea.y === d.bounds.y; };
   const whereNow = () => MAC ? (cfg.where === 'top' ? 'top' : 'corner') : cfg.where || 'top';
-  const inCorner = () => MAC ? !notchNow && (cfg.where !== 'top' || fullScreen || menuBarHidden()) : cfg.where === 'corner';
+  // Windows: top drops to the corner while a full-screen app is in front (fsFront), as on the Mac
+  let fsFront = false;
+  const avoid = { dx: 0, cx: 0, cy: 0, orb: false }; // Windows: the step off an app's controls (below), never saved
+  const inCorner = () => MAC ? !notchNow && (cfg.where !== 'top' || fullScreen || menuBarHidden())
+    : cfg.where === 'corner' || ((cfg.where || 'top') === 'top' && fsFront);
   const place = () => {
     if (win.isDestroyed()) return '';
     if (inCorner()) {
       const wa = screen.getPrimaryDisplay().workArea;
-      win.setBounds({ x: wa.x + wa.width - W - 12, y: wa.y + wa.height - H - 12, width: W, height: H });
+      win.setBounds({ x: Math.round(wa.x + wa.width - W - 12 + avoid.cx), y: Math.round(wa.y + wa.height - H - 12 + avoid.cy), width: W, height: H });
       return 'corner';
     }
     const p = screen.getPrimaryDisplay().bounds;
@@ -542,7 +553,7 @@ app.whenReady().then(() => {
       .find(b => b.y + b.height === p.y && b.x < p.x + p.width && b.x + b.width > p.x);
     const d = up || p;
     // cfg.dx: where the island was dragged to, from the centre (#10). Clamped so the open panel stays on screen.
-    const lim = d.width / 2 - 230, dx = MAC ? 0 : Math.max(-lim, Math.min(lim, cfg.dx || 0));
+    const lim = d.width / 2 - 230, dx = MAC ? 0 : Math.max(-lim, Math.min(lim, (cfg.dx || 0) + avoid.dx));
     win.setBounds({ x: Math.round(d.x + (d.width - W) / 2 + dx), y: up ? d.y + d.height - H : d.y, width: W, height: H });
     return up ? 'dock' : '';
   };
@@ -562,9 +573,99 @@ app.whenReady().then(() => {
     if (!MAC) win.webContents.setZoomFactor(cfg.size === 'small' ? 0.85 : 1); // tray Size (#10); the notch keeps its fit
     if (win.isDestroyed()) return;
     const spot = place();
-    win.webContents.send('config', { ...cfg, spot, orb: MAC && spot === 'corner', menubar: MAC && !notchNow && spot === '', procsOk: !MAC });
+    win.webContents.send('config', { ...cfg, spot, orb: spot === 'corner' && (MAC || avoid.orb), menubar: MAC && !notchNow && spot === '', procsOk: !MAC });
   };
   const saveCfg = () => store.save(cfgPath, cfg);
+  // Windows: keep off the front app's controls. About once a second UI Automation (uia.js, in a worker) says which
+  // controls sit under the island. Top: slide along the edge to the nearest clear stretch (avoid.dx, on top of your
+  // own cfg.dx), back home once it clears. Corner: fold to the orb, then step up or left. Nothing is sampled while
+  // the island is hidden, open, hovered or sliding, and no answer means stay put.
+  if (!MAC) {
+    const { clearSpot, cornerSteps } = require('./avoid');
+    let rect = null, worker = null, wid = 0, busy = false, broken = false, tween = null, lastKey = '', lastAt = 0, lastSpot = '', card = null;
+    ipcMain.on('island-rect', (e, r) => { if (e.sender === win.webContents) rect = r; });
+    // one request at a time; a worker silent for 3 s is dropped (a hung app) and a fresh one starts next time
+    const probe = req => new Promise(res => {
+      if (!worker) {
+        worker = new (require('worker_threads').Worker)(`require(${JSON.stringify(path.join(__dirname, 'uia.js'))})`, { eval: true });
+        worker.on('error', e => { crash('uia', e); worker = null; });
+      }
+      const w = worker, id = ++wid;
+      const done = runs => { clearTimeout(t); w.off('message', on); res(runs); };
+      const on = m => { if (m.id !== id) return; if (m.error) { broken = true; crash('uia', m.error); } done(m.error ? null : m.runs); };
+      const t = setTimeout(() => { done(null); w.terminate(); if (worker === w) worker = null; }, 3000);
+      w.on('message', on);
+      w.postMessage({ id, ...req });
+    });
+    // controls under a DIP rect, as DIP x runs: rows across its middle and near its bottom edge (physical px for UIA)
+    const under = async (r, step) => {
+      const p = screen.dipToScreenRect(null, r);
+      const runs = await probe({ rows: [p.y + p.height * 0.5, p.y + p.height - 3], x0: p.x, x1: p.x + p.width, step });
+      return runs && runs.map(([l, rr]) => { const q = screen.screenToDipRect(null, { x: l, y: p.y, width: rr - l, height: 1 }); return [q.x, q.x + q.width]; });
+    };
+    // board B's slide: .6 s, ease out
+    const slide = to => {
+      clearInterval(tween);
+      const from = { ...avoid }, t0 = Date.now();
+      tween = setInterval(() => {
+        const t = Math.min(1, (Date.now() - t0) / 600), e = 1 - (1 - t) ** 4; // shortcut: ease-out quart, near the mock's cubic-bezier(.32,.72,0,1)
+        for (const k of ['dx', 'cx', 'cy']) if (k in to) avoid[k] = from[k] + (to[k] - from[k]) * e;
+        if (!win.isDestroyed()) place();
+        if (t === 1) { clearInterval(tween); tween = null; }
+      }, 16);
+    };
+    const orb = on => { if (avoid.orb !== on) { avoid.orb = on; sendCfg(); } };
+    const tick = async () => {
+      if (win.isDestroyed()) return;
+      const f = front(); // full screen: a window over the whole display that isn't the desktop or the taskbar
+      const full = !!f && f.covers && !f.topmost && !/^(Progman|WorkerW|Shell_TrayWnd)$/.test(f.cls);
+      if (full !== fsFront) { fsFront = full; sendCfg(); }
+      const spot = inCorner() ? 'corner' : (cfg.where || 'top') === 'top' ? 'top' : '';
+      if (spot !== lastSpot) { lastSpot = spot; card = null; clearInterval(tween); tween = null; Object.assign(avoid, { dx: 0, cx: 0, cy: 0 }); orb(false); place(); }
+      if (!spot || broken || busy || tween || hovering || !rect || win.getOpacity() === 0) return;
+      // the same window, island and spot as last time: look again every 5 s only (a new tab, a toolbar that changed)
+      const key = JSON.stringify([f && f.h, f && f.rect, rect, avoid]);
+      if (key === lastKey && Date.now() - lastAt < 5000) return;
+      busy = true;
+      try {
+        const b = win.getBounds(), z = win.webContents.getZoomFactor();
+        const ir = { x: b.x + rect.x * z, y: b.y + rect.y * z, width: rect.w * z, height: rect.h * z }; // the island, DIP
+        const g = 8, clear = runs => runs && !runs.length;
+        if (spot === 'top') {
+          const d = screen.getPrimaryDisplay().bounds, lim = d.width / 2 - 230, own = Math.max(-lim, Math.min(lim, cfg.dx || 0));
+          const homeX = ir.x - (b.x - Math.round(d.x + (d.width - W) / 2 + own)); // where it sits with no avoid.dx
+          const at = x => ({ x: x - g, y: ir.y, width: ir.width + 2 * g, height: ir.height });
+          const here = await under(at(ir.x), 16);
+          if (!here) return;
+          if (avoid.dx) { const home = await under(at(homeX), 16); if (clear(home)) return slide({ dx: 0 }); }
+          if (!here.length) return;
+          const runs = await under({ x: d.x, y: ir.y, width: d.width, height: ir.height }, 24);
+          const x = runs && clearSpot({ home: homeX, w: ir.width, lo: homeX - lim - own, hi: homeX + lim - own + ir.width, runs, gap: g });
+          if (x != null && Math.abs(x - homeX - avoid.dx) > 2) slide({ dx: x - homeX });
+          return;
+        }
+        // corner: the card's own spot (avoid.cx/cy = 0) is clear again: unfold there
+        const homeR = { x: ir.x - avoid.cx, y: ir.y - avoid.cy, width: ir.width, height: ir.height };
+        if (!avoid.orb) {
+          const here = await under(ir, 12);
+          if (!here || !here.length) return;
+          card = { width: ir.width, height: ir.height };
+          return orb(true); // the orb is smaller: the next look measures it
+        }
+        const wa = screen.getPrimaryDisplay().workArea;
+        if (card && clear(await under({ x: wa.x + wa.width - 12 - card.width, y: wa.y + wa.height - 12 - card.height, ...card }, 12))) {
+          orb(false); return slide({ cx: 0, cy: 0 });
+        }
+        if (clear(await under(ir, 12))) return;
+        for (const [cx, cy] of cornerSteps()) {
+          const runs = await under({ ...homeR, x: homeR.x + cx, y: homeR.y + cy }, 12);
+          if (!runs) return;
+          if (!runs.length) return (cx !== avoid.cx || cy !== avoid.cy) && slide({ cx, cy });
+        }
+      } finally { busy = false; lastKey = JSON.stringify([f && f.h, f && f.rect, rect, avoid]); lastAt = Date.now(); }
+    };
+    setInterval(() => tick().catch(e => crash('avoid', e)), 1000);
+  }
   // Hush add-on (Windows, hush.js). LOUPE owns its startup, so it rides on LOUPE's own. hushHeld(): is Hush's per-login lock
   // taken (the Hush app still running)? Asked through kernel32, so no process starts every 5 s.
   let hushHeld = () => false;
@@ -626,7 +727,7 @@ app.whenReady().then(() => {
   let dragFrom = 0;
   ipcMain.on('drag', (_, { phase, dx }) => {
     if (MAC) return;
-    if (phase === 'start') dragFrom = cfg.dx || 0;
+    if (phase === 'start') { dragFrom = (cfg.dx || 0) + avoid.dx; avoid.dx = 0; } // where you drop it is yours
     cfg.dx = dragFrom + dx * win.webContents.getZoomFactor(); place(); // dx is in CSS px
     if (phase === 'end') saveCfg();
   });
