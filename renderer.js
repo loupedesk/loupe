@@ -319,7 +319,7 @@ window.loupe.onConfig(c => {
   document.documentElement.classList.toggle('dock', c.spot === 'dock');
   document.documentElement.classList.toggle('corner', c.spot === 'corner');
   document.documentElement.classList.toggle('menubar', !!c.menubar); // Mac top, no notch: fits the menu bar
-  document.documentElement.classList.toggle('orb', !!c.orb); // Mac corner: the orb alone until a session needs you
+  document.documentElement.classList.toggle('orb', !!c.orb); // the orb alone until a session needs you: the Mac corner, or a Windows corner card over an app's controls
   document.documentElement.classList.toggle('glass-dark', (c.glass || 'dark') === 'dark');
   document.documentElement.classList.toggle('glass-solid', c.glass === 'solid');
   volEl.value = master.gain.value = c.volume;
@@ -434,6 +434,18 @@ if (notch) {
     const on = island.classList.contains('open') || (morph && morph.playState === 'running');
     window.loupe.glass(on && r.height > min ? { x: r.left, y: top, w: r.width, h: r.height - top } : null);
   }).observe(island);
+}
+
+// Windows: main keeps the closed island off the front app's controls (main.js, avoid). It needs the island's rect in
+// the window; null while it is hidden or open, which also stops the sampling.
+if (!notch) { // the Mac has no listener for it
+  const sendRect = () => {
+    const r = island.getBoundingClientRect();
+    window.loupe.islandRect(r.width && !island.classList.contains('open') ? { x: r.left, y: r.top, w: r.width, h: r.height } : null);
+  };
+  new ResizeObserver(sendRect).observe(island);
+  new MutationObserver(sendRect).observe(island, { attributes: true, attributeFilter: ['class'] });
+  window.loupe.onConfig(() => requestAnimationFrame(sendRect)); // a new spot (top, corner, orb) moves it without a resize
 }
 
 // Mac: main reports where the front app's menus end and the menu bar icons start (window x). When the menus reach

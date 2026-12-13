@@ -20,6 +20,8 @@
     "icon": "build/icon.png",
     "files": [
       "main.js",
+      "avoid.js",
+      "uia.js",
       "update-signature.js",
       "mac-update.js",
       "hush.js",
