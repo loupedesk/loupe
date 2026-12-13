@@ -2,6 +2,14 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.16 (2026-12-12)
+
+- Mac on a screen with no notch (an external display): no more fake notch with the project and status spread apart. Where in the tray picks Bottom right (the default) or Top.
+- Bottom right: the orb alone in the corner while you work. A session that needs you opens its card there.
+- Top: one pill with the orb, project and status, the height of the menu bar. While an app is full screen it moves to the corner, so it never covers the app's toolbar.
+- The MacBook on its own keeps the notch. LOUPE switches shape when you plug in or unplug a display.
+- Fixed a crash when a display changed while LOUPE was quitting.
+
 ## 0.3.12 (2026-12-11)
 
 - Mac: LOUPE updates itself, like on Windows. It downloads the new version in the background, checks its signature, and asks "LOUPE x is ready" with Restart to update or Later. No more downloading the zip by hand. Updating to 0.3.12 itself is the last manual download.
