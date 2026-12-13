@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { overlaps, clearSpot, cornerSteps } = require('../avoid');
+const { overlaps, clearSpot, cornerSteps, steady } = require('../avoid');
 
 test('nothing under the island: it stays home', () => {
   assert.strictEqual(clearSpot({ home: 1100, w: 300, lo: 0, hi: 2560, runs: [] }), 1100);
@@ -33,4 +33,18 @@ test('overlaps counts the gap', () => {
 test('corner steps go up first, nearest first', () => {
   const s = cornerSteps(40, 2, 2);
   assert.deepStrictEqual(s, [[0, 0], [0, -40], [0, -80], [-40, 0], [-80, 0]]);
+});
+
+test('a rect still morphing is never sampled', () => {
+  const b = steady(600), open = { x: 372, y: 215, w: 388, h: 245 }, pill = { x: 472, y: 420, w: 288, h: 40 };
+  b.set(open, 0); // the panel's size, the first rect sent as it starts to close
+  assert.strictEqual(b.get(300), null);
+  for (let t = 16; t <= 440; t += 16) b.set({ ...pill, h: 40 + (440 - t) / 2 }, t); // shrinking, every frame
+  b.set(pill, 440);
+  assert.strictEqual(b.get(900), null); // settled only 460 ms ago
+  assert.deepStrictEqual(b.get(1040), pill);
+  b.set({ ...pill }, 1100); // the same rect again keeps its age
+  assert.deepStrictEqual(b.get(1100), pill);
+  b.set(null, 1200); // open again: nothing to sample
+  assert.strictEqual(b.get(5000), null);
 });

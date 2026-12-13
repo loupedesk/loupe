@@ -17,4 +17,15 @@ function cornerSteps(step = 40, up = 6, left = 10) {
   return [[0, 0], ...Array.from({ length: up }, (_, i) => [0, -(i + 1) * step]), ...Array.from({ length: left }, (_, i) => [-(i + 1) * step, 0])];
 }
 
-module.exports = { overlaps, clearSpot, cornerSteps };
+// The island's rect as the renderer reports it, usable only once it has held still for `ms`. A rect still changing is a
+// morph (the panel closing, the orb folding, a chip's width): sampled mid-way it is the open panel's size, and the
+// island then folds or slides off controls that only that transient rect covered.
+function steady(ms = 600) {
+  let rect = null, at = 0, key = '';
+  return {
+    set(r, now) { const k = JSON.stringify(r); if (k !== key) { key = k; at = now; } rect = r; },
+    get: now => (rect && now - at >= ms ? rect : null),
+  };
+}
+
+module.exports = { overlaps, clearSpot, cornerSteps, steady };
