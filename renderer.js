@@ -319,7 +319,7 @@ window.loupe.onConfig(c => {
   document.documentElement.classList.toggle('dock', c.spot === 'dock');
   document.documentElement.classList.toggle('corner', c.spot === 'corner');
   document.documentElement.classList.toggle('menubar', !!c.menubar); // Mac top, no notch: fits the menu bar
-  document.documentElement.classList.toggle('orb', !!c.orb); // the orb alone until a session needs you: the Mac corner, or a Windows corner card over an app's controls
+  document.documentElement.classList.toggle('orb', !!c.orb); // the orb alone while a Windows corner card sits over an app's controls
   document.documentElement.classList.toggle('glass-dark', (c.glass || 'dark') === 'dark');
   document.documentElement.classList.toggle('glass-solid', c.glass === 'solid');
   volEl.value = master.gain.value = c.volume;
