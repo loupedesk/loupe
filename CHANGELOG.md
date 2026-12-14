@@ -2,7 +2,7 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
-## Next
+## 0.3.21 (2026-12-13)
 
 - Mac without a notch: back to the orb in the bottom right, the same distance from the right and bottom edges. Hover it to see what is running now; click it for every session, with the panel growing out of the corner.
 
