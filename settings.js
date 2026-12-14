@@ -84,8 +84,94 @@ function paint() {
   $('#s-reset').disabled = !dx;
   $('#s-ver').textContent = S.ready ? `${S.version}, ${S.ready} downloaded` : S.version;
   const upd = $('#s-upd'); upd.textContent = S.ready ? `Restart to update to ${S.ready}` : 'Check'; upd.disabled = !S.ready && !S.packaged;
+  if (mode === 'settings') paintIsland();
 }
 const set = s => { if (s) { S = s; paint(); } };
+
+// Island block: controls read main's config (S.cfg first, then S), write through setupSet, and drive the local live preview.
+const LOOKS = {
+  top: [{ id: 'pill', nm: 'Pill', p: 'Hangs from the top edge', d: false }, { id: 'dot', nm: 'Dot', p: 'A small tab, hover to peek', d: true }],
+  corner: [{ id: 'dot', nm: 'Dot', p: 'Only the orb, hover to peek', d: true }, { id: 'card', nm: 'Card', p: 'The session always shows', d: false }],
+};
+const COLORS = [['#5fc3d3', 'Cyan'], ['#a99cf0', 'Violet'], ['#ff9f43', 'Orange'], ['#4cd97b', 'Green'], ['#ececec', 'White']];
+const ZOOM = { small: .85, normal: 1, large: 1.2 };
+const PV = { st: 'work', notif: false, hov: '', timer: 0 };
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const C = (k, d) => { const v = S.cfg && S.cfg[k] !== undefined ? S.cfg[k] : S[k]; return v === undefined ? d : v; };
+const isMac = () => (C('platform') ? C('platform') === 'darwin' : !!S.mac);
+const mini = d => `<div class="mi${d ? ' d' : ''}"><i class="o"></i><span class="p">LOUPE</span><span class="v">working</span></div>`;
+// 'above' (Windows) counts as a top-edge placement for looks and preview
+const isTop = () => C('where', 'corner') !== 'corner';
+const lookId = () => (isTop() ? C('lookTop', 'pill') : C('lookCorner', isMac() ? 'dot' : 'card'));
+
+function thumb(seg) {
+  let th = seg.querySelector('.th'); const fresh = !th;
+  if (fresh) { th = document.createElement('i'); th.className = 'th'; th.style.transition = 'none'; seg.prepend(th); }
+  const b = seg.querySelector('[aria-pressed=true]');
+  th.style.opacity = b ? 1 : 0;
+  if (b) { th.style.width = b.offsetWidth + 'px'; th.style.transform = `translateX(${b.offsetLeft}px)`; }
+  if (fresh) { void th.offsetWidth; th.style.transition = ''; }
+}
+function paintPreview() {
+  const top = isTop(), mac = isMac(), looks = LOOKS[top ? 'top' : 'corner'];
+  const look = looks.find(l => l.id === lookId()) || looks[0], openOn = C('openOn', 'hover');
+  const aside = PV.notif && C('notifyAside', true) && C('where', 'corner') === 'corner' && !mac;
+  const live = $('#i-live'), big = $('#i-big');
+  big.className = 'ms big' + (top ? ' on-top' : '');
+  big.style.setProperty('--z', ZOOM[C('size', 'normal')] || 1);
+  live.className = 'mi' + (look.d || aside ? ' d' : '') + (C('showCount', true) ? ' cnt' : '') + (C('showProj', true) ? '' : ' nop') + (C('showStep', true) ? '' : ' nostep')
+    + (PV.st === 'need' ? ' need' : '') + (C('hideIdle', false) && PV.st === 'idle' ? ' gone' : '') + (aside ? ' aside' : '') + (PV.hov ? ' ' + PV.hov : '');
+  live.style.setProperty('--need', C('needColor', COLORS[0][0]));
+  $('#i-toast').classList.toggle('on', PV.notif);
+  big.style.setProperty('--aside', ($('#i-toast').offsetWidth + 20) + 'px');
+  $('#i-lv').textContent = PV.st === 'need' ? 'needs you' : PV.st === 'idle' ? 'idle' : 'working';
+  $('#i-r2').className = 'r' + (PV.st === 'need' ? ' nd' : '');
+  $('#i-hint').textContent = look.nm + (openOn === 'click' || look.d ? ' · hover to peek, click to open' : ' · hover to open');
+  $$('#i-st button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === PV.st)));
+  thumb($('#i-st'));
+}
+function paintIsland() {
+  const top = isTop(), mac = isMac();
+  // Screen: Main, every other display, With the mouse; hidden with one display
+  const ds = C('displays', []) || [], disp = $('#i-disp');
+  const opts = [['main', 'Main'], ...ds.filter(d => !d.primary).map(d => [String(d.id), d.label]), ['mouse', 'With the mouse']];
+  $('#i-disprow').hidden = ds.length < 2;
+  const sig = JSON.stringify(opts);
+  if (disp.dataset.sig !== sig) { disp.dataset.sig = sig; disp.innerHTML = opts.map(([v, t]) => `<button data-v="${esc(v)}">${esc(t)}</button>`).join(''); }
+  const cur = String(C('display', 'main')), prim = ds.find(d => d.primary), shown = prim && cur === String(prim.id) ? 'main' : cur;
+  const DEF = { where: 'corner', size: 'normal', glass: 'dark', openOn: 'hover' };
+  $$('#isl-set .seg[data-ik]').forEach(seg => {
+    const k = seg.dataset.ik, val = k === 'display' ? shown : String(C(k, DEF[k]));
+    $$('button', seg).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === val)));
+  });
+  $$('#isl-set .tg[data-ik]').forEach(t => t.setAttribute('aria-pressed', String(!!C(t.dataset.ik, t.dataset.ik !== 'hideIdle'))));
+  // Look cards follow Where
+  $('#i-looks').innerHTML = LOOKS[top ? 'top' : 'corner'].map(l => `<button class="lp" data-look="${l.id}" aria-pressed="${l.id === lookId()}"><div class="ms${top ? ' on-top' : ''}">${mini(l.d)}</div><b>${l.nm}</b><small>${l.p}</small></button>`).join('');
+  const nc = String(C('needColor', COLORS[0][0])).toLowerCase();
+  $('#i-sw').innerHTML = COLORS.map(([c, n]) => `<button style="background:${c}" data-c="${c}" aria-label="${n}" aria-pressed="${c === nc}"></button>`).join('');
+  $('#i-asiderow').classList.toggle('gdis', top || mac);
+  $('#i-asidesub').textContent = mac ? 'Windows only: slides left, then back' : 'Bottom right only: slides left, then back';
+  paintPreview();
+  $$('#isl-set .seg').forEach(thumb);
+}
+function put(k, v) { (S.cfg || S)[k] = v; paintIsland(); api.setupSet(k, v).then(set); }
+$('#isl-set').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const seg = b.closest('.seg');
+  if (b.matches('.tg[data-ik]')) return put(b.dataset.ik, !C(b.dataset.ik, b.dataset.ik !== 'hideIdle'));
+  if (seg && seg.dataset.ik) return put(seg.dataset.ik, b.dataset.v);
+  if (b.dataset.look) return put(isTop() ? 'lookTop' : 'lookCorner', b.dataset.look);
+  if (b.dataset.c) return put('needColor', b.dataset.c);
+  if (seg && seg.id === 'i-st') { PV.st = b.dataset.v; return paintPreview(); }
+  if (b.id === 'i-nt') { PV.notif = true; paintPreview(); clearTimeout(PV.timer); PV.timer = setTimeout(() => { PV.notif = false; paintPreview(); }, 4000); }
+});
+{
+  const live = $('#i-live');
+  live.onmouseenter = () => { PV.hov = lookId() === 'dot' || C('openOn', 'hover') === 'click' ? 'peek' : 'open'; paintPreview(); };
+  live.onmouseleave = () => { PV.hov = ''; paintPreview(); };
+  live.onclick = () => { PV.hov = 'open'; paintPreview(); };
+  addEventListener('resize', () => $$('#isl-set .seg').forEach(thumb));
+}
 
 document.addEventListener('click', e => {
   const t = e.target.closest('.tg[data-k]');

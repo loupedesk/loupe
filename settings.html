@@ -112,6 +112,70 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .chips button { border: 0; background: none; color: var(--dim); padding: 4px 11px; border-radius: 999px; font-size: 12px; }
 .chips button[aria-pressed=true] { background: #2c2c31; color: var(--fg); }
 
+/* settings: island block (live preview + grouped cards), from mock-island-settings.html. Scoped to .iw so first-run classes stay untouched. */
+.iw { --well:#0d0e10; --hi:#2a2a30; display:grid; gap:14px; flex:none; }
+@media (min-width:820px) { .iw { grid-template-columns:minmax(0,1fr) 340px; align-items:start; } .iw .ipv { position:sticky; top:0; order:2; } }
+.iw .col { display:flex; flex-direction:column; gap:14px; }
+.iw h2 { margin:0 0 6px 4px; font-size:12px; font-weight:600; color:var(--faint); display:flex; align-items:center; gap:7px; }
+.iw svg { width:14px; height:14px; stroke:currentColor; fill:none; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.iw .gc { background:var(--tile); border-radius:12px; }
+.iw .gr { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; padding:8px 12px; }
+.iw .gr + .gr, .iw .lks + .gr { border-top:1px solid var(--line); }
+.iw .gr .l { display:flex; flex-direction:column; }
+.iw .gr .l small { color:var(--faint); font-size:12px; }
+.iw .seg { position:relative; display:inline-flex; background:var(--well); border-radius:999px; padding:3px; flex:none; }
+.iw .seg button { position:relative; z-index:1; border:0; background:none; color:var(--dim); height:26px; padding:0 12px; border-radius:999px; font-size:12.5px; white-space:nowrap; transition:color .2s; }
+.iw .seg button[aria-pressed=true] { color:var(--fg); }
+.iw .seg .th { position:absolute; top:3px; bottom:3px; left:0; border-radius:999px; background:var(--hi); transition:transform .32s var(--ease), width .32s var(--ease); }
+.iw .sws { display:flex; gap:8px; }
+.iw .sws button { width:20px; height:20px; padding:0; border-radius:50%; border:0; outline:2px solid transparent; outline-offset:2px; transition:outline-color .15s; }
+.iw .sws button[aria-pressed=true] { outline-color:var(--fg); }
+.iw .lks { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:12px; }
+.iw .lp { background:var(--well); border:0; border-radius:10px; padding:6px; display:flex; flex-direction:column; gap:4px; text-align:left; outline:1.5px solid transparent; transition:outline-color .2s; }
+.iw .lp[aria-pressed=true] { outline-color:var(--fg); }
+.iw .lp b { font-size:12.5px; font-weight:600; padding:2px 4px 0; }
+.iw .lp small { color:var(--faint); font-size:12px; padding:0 4px 3px; }
+.iw .lp .ms { height:62px; }
+.iw .ms { position:relative; border-radius:8px; overflow:hidden; background:linear-gradient(135deg,#2a2f38,#1a1d23 60%,#14161a); }
+.iw .ms::before { content:""; position:absolute; left:8%; top:12%; right:38%; bottom:24%; border-radius:6px; background:rgba(255,255,255,.06); }
+.iw .mi { position:absolute; right:10px; bottom:10px; background:#000; color:var(--fg); display:flex; align-items:center; gap:7px; --need:#5fc3d3;
+  border-radius:12px; padding:6px 10px 6px 7px; font:10px var(--mono); white-space:nowrap; overflow:hidden;
+  transition:border-radius .38s var(--ease), padding .38s var(--ease), opacity .4s var(--ease), transform .4s var(--ease), right .5s var(--ease); }
+.iw .mi .o { width:16px; height:16px; flex:none; border-radius:50%; background:radial-gradient(circle,#fff 1.2px,transparent 1.6px) 0 0/4px 4px; opacity:.85; }
+.iw .mi .p { font-weight:600; } .iw .mi .v { color:var(--dim); }
+.iw .mi .n { display:none; color:var(--base); background:var(--dim); border-radius:999px; padding:0 5px; }
+.iw .mi .list { display:none; flex-direction:column; gap:5px; }
+.iw .mi .r { display:flex; gap:7px; align-items:center; padding:5px 7px; border-radius:8px; background:rgba(255,255,255,.05); }
+.iw .mi .r.q { opacity:.55; }
+.iw .mi.d:not(.peek):not(.open) { padding:6px; border-radius:50%; }
+.iw .mi.d:not(.peek):not(.open) > .p, .iw .mi.d:not(.peek):not(.open) > .v { display:none; }
+.iw .mi.cnt:not(.d) > .n, .iw .mi.cnt.peek > .n { display:inline; }
+.iw .mi.open { flex-direction:column; align-items:stretch; padding:8px; border-radius:14px; gap:5px; }
+.iw .mi.open > .p, .iw .mi.open > .v, .iw .mi.open > .o, .iw .mi.open > .n { display:none !important; }
+.iw .mi.open .list { display:flex; }
+.iw .mi.nop .p, .iw .mi.nostep .v { display:none !important; }
+.iw .mi.need > .v, .iw .mi.need .r.nd .v { color:var(--need); }
+.iw .mi.need > .o { background:radial-gradient(circle,var(--need) 1.4px,transparent 1.8px) 0 0/4px 4px; opacity:1; }
+.iw .mi.gone { opacity:0; transform:scale(.9); }
+.iw .on-top .mi { top:0; bottom:auto; left:50%; right:auto; transform:translateX(-50%); border-radius:0 0 12px 12px; }
+.iw .on-top .mi.d:not(.peek):not(.open) { border-radius:0 0 12px 12px; padding:5px 8px 7px; }
+.iw .on-top .mi.open { border-radius:0 0 14px 14px; }
+.iw .on-top .mi.gone { transform:translateX(-50%) translateY(-8px); }
+.iw .ipv .gc { padding:12px; display:flex; flex-direction:column; gap:10px; }
+.iw .ms.big { height:230px; }
+.iw .big .mi { font-size:12px; right:12px; bottom:12px; zoom:var(--z,1); }
+.iw .big .mi .o { width:20px; height:20px; }
+.iw .big .mi.aside { right:var(--aside,12px); }
+.iw .toast { position:absolute; right:10px; bottom:10px; width:52%; max-width:200px; background:#2b2d33; border-radius:8px; padding:8px 10px; font-size:12px; line-height:1.35;
+  box-shadow:0 8px 24px -12px rgba(0,0,0,.6); transform:translateX(115%); transition:transform .45s var(--ease); }
+.iw .toast b { display:block; } .iw .toast.on { transform:none; } .iw .on-top .toast { display:none; }
+.iw .ph { font:12px var(--mono); color:var(--faint); }
+.iw .acts { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+.iw .nb { height:28px; padding:0 12px; border-radius:999px; border:0; background:var(--hi); font-size:12.5px; display:inline-flex; align-items:center; gap:6px; }
+.iw .nb:active { transform:scale(.97); }
+.iw .gdis { opacity:.45; pointer-events:none; }
+@media (max-width:520px) { .iw .gr { flex-wrap:wrap; } .iw .lks { grid-template-columns:1fr; } }
+
 /* the narrowest window, 760 x 560 */
 @media (max-width: 900px) {
   .fr { grid-template-columns: 30% 1fr; }
@@ -174,10 +238,43 @@ button { font: inherit; color: inherit; cursor: pointer; }
   <div class="lbl">Features</div>
   <div class="cards" id="set-cards"></div>
   <div class="lbl">Island</div>
+  <div class="iw" id="isl-set">
+    <div class="ipv"><div class="gc">
+      <div class="ms big" id="i-big"><div class="mi d cnt" id="i-live"><i class="o"></i><span class="p">LOUPE</span><span class="v" id="i-lv">working</span><span class="n">3</span>
+        <div class="list"><div class="r"><i class="o"></i><span class="p">LOUPE</span><span class="v">working</span></div><div class="r" id="i-r2"><i class="o"></i><span class="p">GRID</span><span class="v">thinking</span></div><div class="r q"><i class="o"></i><span class="p">SAVED</span><span class="v">idle</span></div></div>
+      </div><div class="toast" id="i-toast"><b>Mail</b>Shoot moved to 3pm.</div></div>
+      <div class="ph" id="i-hint"></div>
+      <div class="acts"><span class="seg" id="i-st"><button data-v="work" aria-pressed="true">Working</button><button data-v="need">Needs you</button><button data-v="idle">All idle</button></span>
+        <button class="nb" id="i-nt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Notify</button></div>
+    </div></div>
+    <div class="col">
+      <section><h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Placement</h2>
+        <div class="gc">
+          <div class="gr"><span>Where</span><span class="seg" data-ik="where"><button data-v="top">Top</button><button data-v="corner">Bottom right</button></span></div>
+          <div class="gr" id="i-disprow"><span>Screen</span><span class="seg" id="i-disp" data-ik="display"></span></div>
+        </div></section>
+      <section><h2><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>Appearance</h2>
+        <div class="gc">
+          <div class="lks" id="i-looks"></div>
+          <div class="gr"><span>Size</span><span class="seg" data-ik="size"><button data-v="small">Small</button><button data-v="normal">Normal</button><button data-v="large">Large</button></span></div>
+          <div class="gr"><span>Glass</span><span class="seg" data-ik="glass"><button data-v="clear">Clear</button><button data-v="dark">Dark</button><button data-v="solid">Solid</button></span></div>
+          <div class="gr"><span class="l">Needs you<small>Color of a session waiting on you</small></span><span class="sws" id="i-sw"></span></div>
+        </div></section>
+      <section><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Show on the island</h2>
+        <div class="gc">
+          <div class="gr"><span>Project name</span><button class="tg" data-ik="showProj" aria-pressed="false" aria-label="Project name"></button></div>
+          <div class="gr"><span>Current step</span><button class="tg" data-ik="showStep" aria-pressed="false" aria-label="Current step"></button></div>
+          <div class="gr"><span>Session count</span><button class="tg" data-ik="showCount" aria-pressed="false" aria-label="Session count"></button></div>
+        </div></section>
+      <section><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Behavior</h2>
+        <div class="gc">
+          <div class="gr"><span>Open the list on</span><span class="seg" data-ik="openOn"><button data-v="hover">Hover</button><button data-v="click">Click</button></span></div>
+          <div class="gr"><span class="l">Hide when idle<small>Fades out with no session running</small></span><button class="tg" data-ik="hideIdle" aria-pressed="false" aria-label="Hide when idle"></button></div>
+          <div class="gr" id="i-asiderow"><span class="l">Step aside for notifications<small id="i-asidesub">Bottom right only: slides left, then back</small></span><button class="tg" data-ik="notifyAside" aria-pressed="false" aria-label="Step aside for notifications"></button></div>
+        </div></section>
+    </div>
+  </div>
   <div class="rows">
-    <div class="win-only"><span class="t"><span>Where</span></span><span class="chips" data-o="where"><button data-v="top">Top of main screen</button><button data-v="above">Bottom of the screen above</button><button data-v="corner">Bottom right</button></span></div>
-    <div><span class="t"><span>Glass</span></span><span class="chips" data-o="glass"><button data-v="clear">Clear</button><button data-v="dark">Dark</button><button data-v="solid">Solid</button></span></div>
-    <div class="win-only"><span class="t"><span>Size</span></span><span class="chips" data-o="size"><button data-v="small">Small</button><button data-v="normal">Normal</button></span></div>
     <div><span class="t"><span>Close after hover</span></span><span class="chips" data-o="closeDelay"><button data-v="0">Instant</button><button data-v="150">0.15 s</button><button data-v="300">0.3 s</button><button data-v="600">0.6 s</button><button data-v="1000">1 s</button><button data-v="2000">2 s</button><button data-v="5000">5 s</button></span></div>
     <div class="win-only"><span class="t"><span>Position</span><span id="s-pos"></span></span><button class="btn" data-a="reset" id="s-reset">Reset</button></div>
   </div>

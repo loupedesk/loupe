@@ -1,10 +1,10 @@
 // The LOUPE mark's three dots (dots.js) show the most urgent session. The list under it is plain text.
-import { run, setLevel } from './dots.js';
+import { run, setLevel, setNeed } from './dots.js';
 
 let claudeFront = false; // Claude's window is in front (main.js): no "needs you" sound, no panel popping open
 window.loupe.onFront(on => { claudeFront = on; });
 const $ = id => document.getElementById(id);
-const island = $('island'), sess = $('sess'), more = $('more'), verbEl = $('verb'), projEl = $('proj');
+const island = $('island'), sess = $('sess'), more = $('more'), verbEl = $('verb'), projEl = $('proj'), cntEl = $('cnt');
 const orbs = [$('orb-s'), $('orb-l')]; // collapsed and open sizes, same state
 const rows = new Map();
 let hovered = false, last = [];
@@ -121,6 +121,7 @@ function render(list) {
     say(verbEl, head ? verb(head, notch ? 'ear' : 'pill') : linkOn() ? LINKWORD[linkBad.state] : '');
     verbEl.classList.toggle('need', st === 'need');
   }
+  cntEl.textContent = act.length; cntEl.classList.toggle('on', act.length >= 2); // shown by the Count setting, not when open or in the orb
 
   const calm = !act.length;
   // busy to calm: free the memory the busy panel used once it has settled, instead of minutes later (MEM-2)
@@ -320,6 +321,11 @@ window.loupe.onConfig(c => {
   document.documentElement.classList.toggle('corner', c.spot === 'corner');
   document.documentElement.classList.toggle('menubar', !!c.menubar); // Mac top, no notch: fits the menu bar
   document.documentElement.classList.toggle('orb', !!c.orb); // the orb alone until a session needs you: the Mac corner, or a Windows corner card over an app's controls
+  const R = document.documentElement.classList;
+  R.toggle('no-proj', c.showProj === false); R.toggle('no-step', c.showStep === false); R.toggle('no-count', c.showCount === false);
+  R.toggle('open-click', c.openOn === 'click'); R.toggle('hide-idle', !!c.hideIdle);
+  const need = /^#[0-9a-f]{6}$/i.test(c.needColor) ? c.needColor : '#5fc3d3';
+  document.documentElement.style.setProperty('--accent', need); setNeed(need); kick();
   document.documentElement.classList.toggle('glass-dark', (c.glass || 'dark') === 'dark');
   document.documentElement.classList.toggle('glass-solid', c.glass === 'solid');
   volEl.value = master.gain.value = c.volume;
@@ -381,6 +387,7 @@ function drip(open, from, to) {
 const OPEN_DELAY = 250;
 let entering = null;
 const orbMode = () => document.documentElement.classList.contains('orb');
+const clickMode = () => orbMode() || document.documentElement.classList.contains('open-click'); // open on a click, not on hover
 // orb: hovering shows what's running now (the mini line), a click opens the full panel
 function peek(on) {
   if (island.classList.contains('peek') === on) return;
@@ -397,6 +404,7 @@ island.addEventListener('mouseenter', () => {
   clearTimeout(closing); closing = null;
   if (island.classList.contains('open')) { hovered = true; return; } // still open from the last hover
   if (orbMode()) return peek(true);
+  if (clickMode()) return; // the mini line already shows; a click opens
   entering = setTimeout(() => { entering = null; hovered = true; setOpen(true); }, OPEN_DELAY);
 });
 island.addEventListener('mouseleave', () => {
@@ -432,7 +440,7 @@ if (!notch) island.addEventListener('pointerdown', e => {
 // the cursor leaves and comes back, since mouseenter only fires again then. A card waiting for an answer keeps it open.
 island.addEventListener('click', e => {
   if (dragged) { dragged = false; return; } // the end of a drag, not a click
-  if (!island.classList.contains('open') && orbMode()) { hovered = true; island.classList.remove('peek'); return setOpen(true); }
+  if (!island.classList.contains('open') && clickMode()) { hovered = true; island.classList.remove('peek'); return setOpen(true); }
   if (!island.classList.contains('open') || e.target.closest('button, input, #card, #more, #procs, #upd, #link') ||
     muteEl.parentElement.contains(e.target)) return;
   if (last.some(s => s.ask && !dismissed.has(askKey(s)))) return;

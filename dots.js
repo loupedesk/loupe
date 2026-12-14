@@ -6,6 +6,8 @@ const ease = x => 0.5 - Math.cos(Math.PI * x) / 2;
 // dictation: the mic level 0..1, set by the island while it records
 let level = 0;
 export const setLevel = v => { level = v; };
+let NEED = [95, 195, 211]; // the needs-you colour, from Settings (needColor)
+export const setNeed = hex => { NEED = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); };
 
 // state + time -> three dots {x, y, r, a, cy, z, h, rd} in unit space (row spacing 1, dot radius .38). cy 1 = cyan,
 // rd 1 = red, h stretches a dot into a vertical bar (dictation's level meter).
@@ -91,10 +93,10 @@ export function draw(cv, D, k) {
   const c = cv.getContext('2d'), w = cv.width, h = cv.height, unit = h * k;
   c.clearRect(0, 0, w, h);
   [...D].sort((p, q) => (p.z ?? 0) - (q.z ?? 0)).forEach(d => {
-    const k2 = Math.max(0, Math.min(1, d.cy || 0)), kr = Math.max(0, Math.min(1, d.rd || 0)); // white #ececec to cyan #5fc3d3, red #9a4a4a
+    const k2 = Math.max(0, Math.min(1, d.cy || 0)), kr = Math.max(0, Math.min(1, d.rd || 0)); // white #ececec to the needs-you colour (NEED), red #9a4a4a
     const mix = (wv, cv, rv) => Math.round(wv + (cv - wv) * k2 + (rv - wv) * kr);
     c.globalAlpha = Math.max(0, Math.min(1, d.a));
-    c.fillStyle = `rgb(${mix(236, 95, 154)},${mix(236, 195, 74)},${mix(236, 211, 74)})`;
+    c.fillStyle = `rgb(${mix(236, NEED[0], 154)},${mix(236, NEED[1], 74)},${mix(236, NEED[2], 74)})`;
     const x = w / 2 + d.x * unit, y = h / 2 + d.y * unit, r = Math.max(0, d.r * unit), bar = Math.max(0, (d.h || 0) * unit);
     c.beginPath();
     if (bar > 0.5) c.roundRect(x - r, y - r - bar / 2, 2 * r, 2 * r + bar, r); else c.arc(x, y, r, 0, TAU);

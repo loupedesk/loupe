@@ -6,13 +6,15 @@
 <style>
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; } }
   :root {
-    --tile: #151517; --line: #26262a; --fg: #ececec; --dim: #a6a6ac; --faint: #939399; --accent: #5fc3d3; --danger: #9a4a4a; --danger-hover: #ad5656; --mono: "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace; --sans: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    --tile: #151517; --line: #26262a; --fg: #ececec; --dim: #a6a6ac; --faint: #939399; --accent: #5fc3d3; --base: #101114; --danger: #9a4a4a; --danger-hover: #ad5656; --mono: "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace; --sans: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   }
   * { box-sizing: border-box; margin: 0; }
   html, body { background: transparent; overflow: hidden; user-select: none; }
   body { color: var(--fg); font: 13px/1.4 var(--sans); display: flex; justify-content: center; }
 
-  .wrap { position: relative; align-self: flex-start; margin-bottom: 30px; }
+  .wrap { position: relative; align-self: flex-start; margin-bottom: 30px; transition: opacity .4s ease; }
+  /* Hide when idle (cfg.hideIdle): nothing running, nothing open or asking: the closed island fades out and stops taking the mouse */
+  .hide-idle .wrap:has(.island.calm:not(.open):not(.asking):not(.dict):not(.linkbad)):not(:has(.verb.need)) { opacity: 0; pointer-events: none; }
   .wrap:has(.island.empty:not(.dict)) { display: none; }
   .island { overflow: hidden; border-radius: 0 0 16px 16px; padding: 6px 14px; will-change: width, height; }
   /* the island's surface is a separate layer behind it, so it can go gooey: a see-through dark
@@ -59,10 +61,19 @@
   .orb .island:not(.open):not(.peek):not(.dict):not(:has(.verb.need)) { padding: 8px; border-radius: 50%; }
   .orb .island:not(.open):not(.peek):not(.dict):not(:has(.verb.need)) .mini > :not(.side), .orb .island:not(.open):not(.peek):not(.dict):not(:has(.verb.need)) .proj { display: none; }
   .orb .wrap:not(:has(.open)):not(:has(.peek)):not(:has(.dict)):not(:has(.verb.need)) .goo .main { border-radius: 50%; }
+  /* html.orb at the top (Look: Dot): a small tab hanging from the edge, square at the top, same peek and needs-you rules */
+  .orb:not(.corner):not(.dock) .island:not(.open):not(.peek):not(.dict):not(:has(.verb.need)) { padding: 0 12px 4px; height: auto; border-radius: 0 0 12px 12px; }
+  .orb:not(.corner):not(.dock) .wrap:not(:has(.open)):not(:has(.peek)):not(:has(.dict)):not(:has(.verb.need)) .goo .main { border-radius: 0 0 12px 12px; }
+  /* what the collapsed island shows (cfg.showProj, showStep, showCount); a needs-you verb always stays */
+  .no-proj .island:not(.open) .proj { display: none; }
+  .no-step .island:not(.open):not(.dict) .verb:not(.need) { display: none; }
+  .cnt { display: none; font: 600 10px var(--mono); color: var(--base); background: var(--dim); border-radius: 999px; padding: 0 5px; }
+  .island:not(.open):not(.dict) .cnt.on { display: inline-block; }
+  .no-count .cnt, .notch .cnt { display: none !important; }
   .island .tile { background: rgba(255,255,255,.05); }
   .island .code { background: rgba(0,0,0,.25); }
   .island .r.go:hover { background: rgba(255,255,255,.045); }
-  .island .r.need { background: rgba(95,195,211,.08); }
+  .island .r.need { background: color-mix(in srgb, var(--accent) 8%, transparent); }
   .mini { display: flex; gap: 10px; align-items: center; }
   /* open: one narrow column. A small orb sits in the header line, the rest is the card or the list */
   .body { display: none; flex-direction: column; gap: 2px; width: 404px; }
@@ -156,11 +167,11 @@
   /* Other: a text box under the row, shown once Other is picked */
   textarea.other { display: none; margin: 4px 6px 2px 30px; resize: none; font: 13px/1.4 var(--sans); color: var(--fg); background: rgba(0,0,0,.3);
     border: 0; border-radius: 8px; padding: 8px 10px; outline: none; }
-  textarea.other:focus { box-shadow: inset 0 0 0 1px rgba(95,195,211,.5); }
+  textarea.other:focus { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
   .opts.typing textarea.other { display: block; }
   .opt .d:empty { display: none; }
   .opt .rec { grid-column: 3; grid-row: 1; font: 10px var(--mono); color: var(--accent); opacity: .8; }
-  .opt.sel { background: rgba(95,195,211,.09); }
+  .opt.sel { background: color-mix(in srgb, var(--accent) 9%, transparent); }
   .opt.sel .l, .opt.sel .k { color: var(--accent); }
   .link { color: var(--faint); width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; background: none; border: 0; cursor: default; flex: none; }
   .link:hover { color: var(--fg); background: rgba(255,255,255,.06); }
@@ -313,7 +324,7 @@
 <div class="wrap">
 <div class="goo"><div class="main"></div><div class="drop" id="drop"></div></div>
 <div class="island empty" id="island">
-  <div class="mini"><span class="side"><canvas id="orb-s" data-k="0.208" data-px="26"></canvas><span class="proj" id="proj"></span></span><i class="gap"></i><span class="verb" id="verb"></span><span class="dwave" id="dwave"></span><span class="dtm" id="dtm"></span><span class="dtag" id="dtag"></span><span class="chip" id="chip"></span></div>
+  <div class="mini"><span class="side"><canvas id="orb-s" data-k="0.208" data-px="26"></canvas><span class="proj" id="proj"></span></span><i class="gap"></i><span class="verb" id="verb"></span><span class="cnt" id="cnt"></span><span class="dwave" id="dwave"></span><span class="dtm" id="dtm"></span><span class="dtag" id="dtag"></span><span class="chip" id="chip"></span></div>
   <div class="body">
     <div class="mark"><canvas id="orb-l" data-k="0.27" data-px="18"></canvas></div>
     <div class="vol"><button class="mute" id="mute" aria-label="Volume"><svg class="i"><use href="#vol"/></svg></button><input type="range" id="volume" min="0" max="1" step="0.05" aria-label="Volume"></div>
