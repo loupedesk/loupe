@@ -2,6 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.20 (2026-12-13)
+
+- Mac without a notch: the island in the bottom right is the full session card again, not just the round orb.
+
 ## 0.3.19 (2026-12-13)
 
 - Windows: the island no longer jumps or folds for a second after it closes, for example when you click to answer in Claude or with a long Processes list.
