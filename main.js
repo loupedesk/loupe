@@ -9,6 +9,7 @@ const hooks = require('./hooks');
 const pipe = require('./pipe');
 const store = require('./store');
 const ipc = require('./ipc');
+const islandcfg = require('./islandcfg');
 
 const MAC = process.platform === 'darwin';
 // hooks run the relay from here, not from inside the app, so every update reaches it
@@ -389,7 +390,7 @@ app.whenReady().then(() => {
   setInterval(raise, 5000); // events cover most cases; this catches an overlay closing
   win.setIgnoreMouseEvents(true, { forward: true });
   // the main display can change (the MacBook alone has a notch, an external one doesn't): reload in the other shape
-  let notchNow = notch();
+  let notchRaw = notch(), notchNow = notchRaw; // notchRaw: the main display's notch; notchNow: the one in use (none on another display)
   const loadIsland = () => win.loadFile('index.html', notchNow ? { query: { notch: `${notchNow.w}x${notchNow.h}` } } : {});
   loadIsland();
   let fullScreen = false; // Mac: the front app's window is full screen (menu bar helper)
@@ -539,22 +540,33 @@ app.whenReady().then(() => {
   // Returns the spot the renderer shapes the island for: 'dock', 'corner' or ''.
   // Mac without a notch: 'corner' (default) or 'top'; top steps down to the corner while an app is full screen
   // or the menu bar hides, so it never sits on an app's toolbar.
-  const menuBarHidden = () => { const d = screen.getPrimaryDisplay(); return d.workArea.y === d.bounds.y; };
+  // display: 'main' | 'mouse' (the one the cursor is on, re-checked below) | a display id. A missing id falls back to the main one.
+  const targetDisplay = () => {
+    const k = cfg.display || 'main';
+    if (k === 'mouse') return screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    return screen.getAllDisplays().find(d => String(d.id) === k) || screen.getPrimaryDisplay();
+  };
+  const reshape = () => { // the notch belongs to the main display: on another one the island takes the plain shape
+    const n = targetDisplay().id === screen.getPrimaryDisplay().id ? notchRaw : null;
+    if (!!n !== !!notchNow || (n && (n.w !== notchNow.w || n.h !== notchNow.h))) { notchNow = n; loadIsland(); }
+  };
+  const menuBarHidden = () => { const d = targetDisplay(); return d.workArea.y === d.bounds.y; };
   const whereNow = () => MAC ? (cfg.where === 'top' ? 'top' : 'corner') : cfg.where || 'top';
   // Windows: top drops to the corner while a full-screen app is in front (fsFront), as on the Mac
   let fsFront = false;
-  const avoid = { dx: 0, cx: 0, cy: 0, orb: false }; // Windows: the step off an app's controls (below), never saved
+  const avoid = { dx: 0, cx: 0, cy: 0, tx: 0, orb: false, torb: false }; // Windows: the step off an app's controls and off a toast (below), never saved
+  let toastSync = () => {}; // Windows: starts or stops the toast poll (below), after every config change
   const inCorner = () => MAC ? !notchNow && (cfg.where !== 'top' || fullScreen || menuBarHidden())
     : cfg.where === 'corner' || ((cfg.where || 'top') === 'top' && fsFront);
   const place = () => {
     if (win.isDestroyed()) return '';
     if (inCorner()) {
-      const wa = screen.getPrimaryDisplay().workArea;
-      const bottom = MAC ? screen.getPrimaryDisplay().bounds : wa; // Mac: equal gap to the right and bottom edges, beside a centred Dock
-      win.setBounds({ x: Math.round(wa.x + wa.width - W - 12 + avoid.cx), y: Math.round(bottom.y + bottom.height - H - 12 + avoid.cy), width: W, height: H });
+      const D = targetDisplay(), wa = D.workArea;
+      const bottom = MAC ? D.bounds : wa; // Mac: equal gap to the right and bottom edges, beside a centred Dock
+      win.setBounds({ x: Math.round(wa.x + wa.width - W - 12 + avoid.cx + avoid.tx), y: Math.round(bottom.y + bottom.height - H - 12 + avoid.cy), width: W, height: H });
       return 'corner';
     }
-    const p = screen.getPrimaryDisplay().bounds;
+    const p = targetDisplay().bounds;
     const up = !MAC && cfg.where === 'above' && screen.getAllDisplays().map(x => x.bounds)
       .find(b => b.y + b.height === p.y && b.x < p.x + p.width && b.x + b.width > p.x);
     const d = up || p;
@@ -566,22 +578,29 @@ app.whenReady().then(() => {
   let shapeT = null;
   const displays = () => {
     if (win.isDestroyed()) return;
-    place(); sendCfg();
-    if (MAC) { clearTimeout(shapeT); shapeT = setTimeout(() => { // notch() asks osascript: once things settle
-      const n = notch();
-      if (!!n !== !!notchNow || (n && (n.w !== notchNow.w || n.h !== notchNow.h))) { notchNow = n; loadIsland(); }
-    }, 800); }
+    reshape(); place(); sendCfg();
+    if (MAC) { clearTimeout(shapeT); shapeT = setTimeout(() => { notchRaw = notch(); reshape(); }, 800); } // notch() asks osascript: once things settle
   };
   screen.on('display-added', displays);
   screen.on('display-removed', displays);
   screen.on('display-metrics-changed', displays);
   const sendCfg = () => {
-    if (!MAC) win.webContents.setZoomFactor(cfg.size === 'small' ? 0.85 : 1); // tray Size (#10); the notch keeps its fit
     if (win.isDestroyed()) return;
+    const L = islandcfg.effective(cfg, MAC);
+    win.webContents.setZoomFactor(notchNow ? 1 : L.size === 'small' ? 0.85 : L.size === 'large' ? 1.15 : 1); // Size (#10); the notch keeps its fit
     const spot = place();
-    win.webContents.send('config', { ...cfg, spot, orb: spot === 'corner' && (MAC || avoid.orb), menubar: MAC && !notchNow && spot === '', procsOk: !MAC });
+    // the orb alone: the corner's Dot look, the top's Dot look (not at the notch), or a Windows card over an app's controls
+    const orb = spot === 'corner' ? L.lookCorner === 'dot' || avoid.orb || avoid.torb : spot === '' && !notchNow && L.lookTop === 'dot';
+    win.webContents.send('config', { ...cfg, ...L, spot, orb, menubar: MAC && !notchNow && spot === '', procsOk: !MAC });
+    toastSync();
   };
   const saveCfg = () => store.save(cfgPath, cfg);
+  // a new target display: its notch shape, its edge, its work area
+  let dispId = null;
+  const retarget = () => { dispId = targetDisplay().id; if (win.isDestroyed()) return; reshape(); place(); sendCfg(); };
+  dispId = targetDisplay().id; reshape(); // the saved display, before the first config goes out
+  // 'mouse' follows the cursor: a cheap look every 1.5 s, and only while that is the setting
+  setInterval(() => { if (cfg.display === 'mouse' && targetDisplay().id !== dispId) retarget(); }, 1500);
   // Windows: keep off the front app's controls. About once a second UI Automation (uia.js, in a worker) says which
   // controls sit under the island. Top: slide along the edge to the nearest clear stretch (avoid.dx, on top of your
   // own cfg.dx), back home once it clears. Corner: fold to the orb, then step up or left. Nothing is sampled while
@@ -589,6 +608,7 @@ app.whenReady().then(() => {
   if (!MAC) {
     const { clearSpot, cornerSteps, steady } = require('./avoid');
     const box = steady(); // the closed island's rect once it holds still: never one caught mid-morph
+    let toastLeft = null; // a toast's left edge (DIP) while it shows over the corner
     let worker = null, wid = 0, busy = false, broken = false, tween = null, lastKey = '', lastAt = 0, lastSpot = '', card = null;
     ipcMain.on('island-rect', (e, r) => { if (e.sender === win.webContents) box.set(islandBox = r, Date.now()); });
     // one request at a time; a worker silent for 3 s is dropped (a hung app) and a fresh one starts next time
@@ -618,7 +638,7 @@ app.whenReady().then(() => {
       const from = { ...avoid }, t0 = Date.now();
       tween = setInterval(() => {
         const t = Math.min(1, (Date.now() - t0) / 600), e = 1 - (1 - t) ** 4; // shortcut: ease-out quart, near the mock's cubic-bezier(.32,.72,0,1)
-        for (const k of ['dx', 'cx', 'cy']) if (k in to) avoid[k] = from[k] + (to[k] - from[k]) * e;
+        for (const k of ['dx', 'cx', 'cy', 'tx']) if (k in to) avoid[k] = from[k] + (to[k] - from[k]) * e;
         if (!win.isDestroyed()) place();
         if (t === 1) { clearInterval(tween); tween = null; }
       }, 16);
@@ -632,7 +652,7 @@ app.whenReady().then(() => {
       if (full !== fsFront) { fsFront = full; sendCfg(); }
       const spot = inCorner() ? 'corner' : (cfg.where || 'top') === 'top' ? 'top' : '';
       if (spot !== lastSpot) { lastSpot = spot; card = null; clearInterval(tween); tween = null; Object.assign(avoid, { dx: 0, cx: 0, cy: 0 }); orb(false); place(); }
-      if (!spot || broken || busy || tween || hovering || !rect || win.getOpacity() === 0) return;
+      if (!spot || broken || busy || tween || hovering || !rect || win.getOpacity() === 0 || toastLeft != null) return; // a toast on screen has the say
       // the same window, island and spot as last time: look again every 5 s only (a new tab, a toolbar that changed)
       const key = JSON.stringify([f && f.h, f && f.rect, rect, avoid]);
       if (key === lastKey && Date.now() - lastAt < 5000) return;
@@ -642,7 +662,7 @@ app.whenReady().then(() => {
         const ir = { x: b.x + rect.x * z, y: b.y + rect.y * z, width: rect.w * z, height: rect.h * z }; // the island, DIP
         const g = 8, clear = runs => runs && !runs.length;
         if (spot === 'top') {
-          const d = screen.getPrimaryDisplay().bounds, lim = d.width / 2 - 230, own = Math.max(-lim, Math.min(lim, cfg.dx || 0));
+          const d = targetDisplay().bounds, lim = d.width / 2 - 230, own = Math.max(-lim, Math.min(lim, cfg.dx || 0));
           const homeX = ir.x - (b.x - Math.round(d.x + (d.width - W) / 2 + own)); // where it sits with no avoid.dx
           const at = x => ({ x: x - g, y: ir.y, width: ir.width + 2 * g, height: ir.height });
           const here = await under(at(ir.x), 16);
@@ -662,7 +682,7 @@ app.whenReady().then(() => {
           card = { width: ir.width, height: ir.height };
           return orb(true); // the orb is smaller: the next look measures it
         }
-        const wa = screen.getPrimaryDisplay().workArea;
+        const wa = targetDisplay().workArea;
         if (card && clear(await under({ x: wa.x + wa.width - 12 - card.width, y: wa.y + wa.height - 12 - card.height, ...card }, 12))) {
           orb(false); return slide({ cx: 0, cy: 0 });
         }
@@ -675,6 +695,36 @@ app.whenReady().then(() => {
       } finally { busy = false; lastKey = JSON.stringify([f && f.h, f && f.rect, rect, avoid]); lastAt = Date.now(); }
     };
     setInterval(() => tick().catch(e => crash('avoid', e)), 1000);
+    // Corner: step left of a Windows toast or the Notification Center (toast.js, a few user32 calls: cheap, no UIA),
+    // fold the card to the orb meanwhile, slide back and unfold when it is gone. Polled every 700 ms, only while it applies.
+    let toastT = null, toastOff = false;
+    const release = () => {
+      toastLeft = null;
+      if (avoid.torb) { avoid.torb = false; sendCfg(); }
+      if (avoid.tx) slide({ tx: 0 });
+    };
+    const toastTick = () => {
+      if (win.isDestroyed() || hovering) return; // never out from under the cursor
+      let t = null;
+      try {
+        const r = require('./toast').findToast(screen.dipToScreenRect(null, targetDisplay().workArea));
+        t = r && screen.screenToDipRect(null, r);
+      } catch (e) { toastOff = true; crash('toast', e); return toastSync(); }
+      if (!t) return toastLeft != null && release();
+      if (toastLeft != null && Math.abs(t.x - toastLeft) < 2) return;
+      const first = toastLeft == null;
+      toastLeft = t.x;
+      const b = win.getBounds(), z = win.webContents.getZoomFactor(), r = islandBox;
+      const right = r ? b.x + (r.x + r.w) * z : b.x + b.width; // the island's right edge, DIP
+      if (first && !avoid.torb) { avoid.torb = true; sendCfg(); }
+      slide({ tx: t.x - 12 - right + avoid.tx });
+    };
+    toastSync = () => {
+      const on = !toastOff && inCorner() && islandcfg.effective(cfg, MAC).notifyAside;
+      if (on && !toastT) toastT = setInterval(toastTick, 700);
+      else if (!on && toastT) { clearInterval(toastT); toastT = null; }
+      if (!on && (toastLeft != null || avoid.torb)) release();
+    };
   }
   // Hush add-on (hush.js). LOUPE owns its startup, so it rides on LOUPE's own. hushHeld(): is Hush's per-login lock
   // taken (the Hush app still running)? Asked through kernel32 (a named mutex) or libc (an flock on the Mac), so no
@@ -897,11 +947,12 @@ app.whenReady().then(() => {
   // the first-run and settings window (settings.html): a normal framed window, opened only from the tray or first run
   const setupState = () => {
     const L = linkState();
-    return { mac: MAC, packaged: app.isPackaged, version: app.getVersion(), ready, hush: !!hush,
+    return { mac: MAC, platform: process.platform,
+      displays: screen.getAllDisplays().map(d => ({ id: String(d.id), label: d.label || `${d.bounds.width}x${d.bounds.height}`, primary: d.id === screen.getPrimaryDisplay().id })), packaged: app.isPackaged, version: app.getVersion(), ready, hush: !!hush,
       login: app.isPackaged ? app.getLoginItemSettings().openAtLogin : null,
       link: { state: L.state, line: linkLine(L.state), problem: L.problem },
       cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, procs: !!cfg.procs, sound: !!cfg.sound,
-        goo: !!cfg.goo, hush: !!cfg.hush, where: whereNow(), glass: cfg.glass || 'dark', size: cfg.size || 'normal',
+        goo: !!cfg.goo, hush: !!cfg.hush, where: whereNow(), glass: cfg.glass || 'dark', ...islandcfg.effective(cfg, MAC),
         closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0), dictate: !!cfg.dictate,
         dictKey: cfg.dictKey || 'rctrl', dictMode: cfg.dictMode || 'toggle' },
       dict: dict ? (st => ({ whisper: st.whisper && path.basename(st.whisper.model), keys: st.keys, game: st.game, pasteLastOk: st.pasteLastOk }))(dict.state()) : null };
@@ -926,7 +977,7 @@ app.whenReady().then(() => {
   // one setting from the window, checked here (ipc.setupPatch), then the same steps as its tray item
   ipcMain.handle('setup-set', (e, k, v) => {
     if (!fromSetup(e)) return null;
-    const p = ipc.setupPatch(k, v, { mac: MAC, packaged: app.isPackaged, hush: !!hush });
+    const p = ipc.setupPatch(k, v, { mac: MAC, packaged: app.isPackaged, hush: !!hush, displays: screen.getAllDisplays().map(d => String(d.id)) });
     if (p) applySetting(k, v, p);
     return setupState();
   });
@@ -939,6 +990,7 @@ app.whenReady().then(() => {
       if (k === 'dictate' && dict) { if (v) dict.enable(); else dict.disable(); }
       if (!['answerQuestions', 'answerOnIsland', 'hush', 'dictate', 'dictKey', 'dictMode'].includes(k)) sendCfg();
       if (k === 'procs') procsTick(true);
+      if (k === 'display') retarget();
     }
     menu();
   }
@@ -1080,7 +1132,7 @@ app.whenReady().then(() => {
   // dev: LOUPE_SNAP=out.png writes what the window draws every second
   if (process.env.LOUPE_SNAP) {
     console.log('win', JSON.stringify(win.getBounds()), 'display', JSON.stringify(screen.getPrimaryDisplay().bounds),
-      'workArea', JSON.stringify(screen.getPrimaryDisplay().workArea), 'notch', JSON.stringify(n));
+      'workArea', JSON.stringify(screen.getPrimaryDisplay().workArea), 'notch', JSON.stringify(notchNow));
     win.webContents.on('console-message', e => console.log('renderer:', e.message));
     win.webContents.on('preload-error', (_, p, err) => console.log('preload error', err));
     setInterval(() => win.webContents.capturePage().then(i => require('fs').writeFileSync(process.env.LOUPE_SNAP, i.toPNG())), 1000);

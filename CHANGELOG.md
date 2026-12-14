@@ -2,6 +2,13 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## Next
+
+- Settings, Island: grouped into Placement, Appearance, Show on the island and Behavior, with a live preview you can hover, click and send a test notification to.
+- Look: at the top, Pill or Dot; in the bottom right, Dot or Card.
+- New: Screen (main, another display, or the one with the mouse), Size on the Mac too and a Large size, a needs-you color, Project / Step / Count switches, open the list on hover or click, and Hide when idle.
+- Windows, bottom right: the island steps left of a notification while it shows, then slides back. Costs well under 1 ms every 0.7 s.
+
 ## 0.3.21 (2026-12-13)
 
 - Mac without a notch: back to the orb in the bottom right, the same distance from the right and bottom edges. Hover it to see what is running now; click it for every session, with the panel growing out of the corner.

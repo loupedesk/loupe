@@ -40,6 +40,8 @@
       "pipe.js",
       "store.js",
       "ipc.js",
+      "islandcfg.js",
+      "toast.js",
       "preload.js",
       "renderer.js",
       "sessions.js",
