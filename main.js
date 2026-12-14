@@ -550,7 +550,8 @@ app.whenReady().then(() => {
     if (win.isDestroyed()) return '';
     if (inCorner()) {
       const wa = screen.getPrimaryDisplay().workArea;
-      win.setBounds({ x: Math.round(wa.x + wa.width - W - 12 + avoid.cx), y: Math.round(wa.y + wa.height - H - 12 + avoid.cy), width: W, height: H });
+      const bottom = MAC ? screen.getPrimaryDisplay().bounds : wa; // Mac: equal gap to the right and bottom edges, beside a centred Dock
+      win.setBounds({ x: Math.round(wa.x + wa.width - W - 12 + avoid.cx), y: Math.round(bottom.y + bottom.height - H - 12 + avoid.cy), width: W, height: H });
       return 'corner';
     }
     const p = screen.getPrimaryDisplay().bounds;
@@ -578,7 +579,7 @@ app.whenReady().then(() => {
     if (!MAC) win.webContents.setZoomFactor(cfg.size === 'small' ? 0.85 : 1); // tray Size (#10); the notch keeps its fit
     if (win.isDestroyed()) return;
     const spot = place();
-    win.webContents.send('config', { ...cfg, spot, orb: spot === 'corner' && avoid.orb, menubar: MAC && !notchNow && spot === '', procsOk: !MAC });
+    win.webContents.send('config', { ...cfg, spot, orb: spot === 'corner' && (MAC || avoid.orb), menubar: MAC && !notchNow && spot === '', procsOk: !MAC });
   };
   const saveCfg = () => store.save(cfgPath, cfg);
   // Windows: keep off the front app's controls. About once a second UI Automation (uia.js, in a worker) says which
