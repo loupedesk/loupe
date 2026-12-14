@@ -2,7 +2,7 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
-## Next
+## 0.3.22 (2026-12-14)
 
 - Settings, Island: grouped into Placement, Appearance, Show on the island and Behavior, with a live preview you can hover, click and send a test notification to.
 - Look: at the top, Pill or Dot; in the bottom right, Dot or Card.
