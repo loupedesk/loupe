@@ -54,11 +54,11 @@
   /* html.menubar (Mac top, no notch): collapsed, the pill is the menu bar's height, so it never reaches a window */
   .menubar .island:not(.open) { padding: 0 12px 0 8px; height: 24px; display: flex; align-items: center; }
   .menubar .island:not(.open) #orb-s { width: 18px; height: 18px; }
-  /* html.orb (Windows corner card over an app's controls): only the orb, a round button. A session that
-     needs you (or dictation) brings back the project and the cyan verb. */
-  .orb .island:not(.open):not(.dict):not(:has(.verb.need)) { padding: 8px; border-radius: 50%; }
-  .orb .island:not(.open):not(.dict):not(:has(.verb.need)) .mini > :not(.side), .orb .island:not(.open):not(.dict):not(:has(.verb.need)) .proj { display: none; }
-  .orb .wrap:not(:has(.open)):not(:has(.dict)):not(:has(.verb.need)) .goo .main { border-radius: 50%; }
+  /* html.orb (Mac corner, no notch): only the orb, a round button, while you work in another app. A session that
+     needs you (or dictation) brings back the project and the cyan verb, and so does hovering it (.peek). A click opens it. */
+  .orb .island:not(.open):not(.peek):not(.dict):not(:has(.verb.need)) { padding: 8px; border-radius: 50%; }
+  .orb .island:not(.open):not(.peek):not(.dict):not(:has(.verb.need)) .mini > :not(.side), .orb .island:not(.open):not(.peek):not(.dict):not(:has(.verb.need)) .proj { display: none; }
+  .orb .wrap:not(:has(.open)):not(:has(.peek)):not(:has(.dict)):not(:has(.verb.need)) .goo .main { border-radius: 50%; }
   .island .tile { background: rgba(255,255,255,.05); }
   .island .code { background: rgba(0,0,0,.25); }
   .island .r.go:hover { background: rgba(255,255,255,.045); }

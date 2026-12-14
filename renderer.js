@@ -319,7 +319,7 @@ window.loupe.onConfig(c => {
   document.documentElement.classList.toggle('dock', c.spot === 'dock');
   document.documentElement.classList.toggle('corner', c.spot === 'corner');
   document.documentElement.classList.toggle('menubar', !!c.menubar); // Mac top, no notch: fits the menu bar
-  document.documentElement.classList.toggle('orb', !!c.orb); // the orb alone while a Windows corner card sits over an app's controls
+  document.documentElement.classList.toggle('orb', !!c.orb); // the orb alone until a session needs you: the Mac corner, or a Windows corner card over an app's controls
   document.documentElement.classList.toggle('glass-dark', (c.glass || 'dark') === 'dark');
   document.documentElement.classList.toggle('glass-solid', c.glass === 'solid');
   volEl.value = master.gain.value = c.volume;
@@ -380,15 +380,29 @@ function drip(open, from, to) {
 // a brief hover-intent delay, so passing the cursor over the top edge doesn't pop the panel open
 const OPEN_DELAY = 250;
 let entering = null;
+const orbMode = () => document.documentElement.classList.contains('orb');
+// orb: hovering shows what's running now (the mini line), a click opens the full panel
+function peek(on) {
+  if (island.classList.contains('peek') === on) return;
+  const a = island.getBoundingClientRect();
+  island.classList.toggle('peek', on); kick();
+  if (reduce.matches || island.classList.contains('open')) return;
+  const b = island.getBoundingClientRect();
+  island.animate([{ width: a.width + 'px', height: a.height + 'px' }, { width: b.width + 'px', height: b.height + 'px' }], { duration: 380, easing: EASE });
+  if (on) island.querySelector('.mini').animate([{ opacity: 0, transform: 'translateX(6px)' }, { opacity: 1, transform: 'none' }],
+    { duration: 300, delay: 90, easing: EASE, fill: 'backwards' });
+}
 island.addEventListener('mouseenter', () => {
   window.loupe.hover(true);
   clearTimeout(closing); closing = null;
   if (island.classList.contains('open')) { hovered = true; return; } // still open from the last hover
+  if (orbMode()) return peek(true);
   entering = setTimeout(() => { entering = null; hovered = true; setOpen(true); }, OPEN_DELAY);
 });
 island.addEventListener('mouseleave', () => {
   window.loupe.hover(false);
   clearTimeout(entering); entering = null;
+  peek(false);
   if (!hovered) return; // never opened
   hovered = false;
   clearTimeout(closing);
@@ -418,6 +432,7 @@ if (!notch) island.addEventListener('pointerdown', e => {
 // the cursor leaves and comes back, since mouseenter only fires again then. A card waiting for an answer keeps it open.
 island.addEventListener('click', e => {
   if (dragged) { dragged = false; return; } // the end of a drag, not a click
+  if (!island.classList.contains('open') && orbMode()) { hovered = true; island.classList.remove('peek'); return setOpen(true); }
   if (!island.classList.contains('open') || e.target.closest('button, input, #card, #more, #procs, #upd, #link') ||
     muteEl.parentElement.contains(e.target)) return;
   if (last.some(s => s.ask && !dismissed.has(askKey(s)))) return;
