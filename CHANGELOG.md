@@ -2,7 +2,7 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
-## Next
+## 0.3.23 (2026-12-14)
 
 - Dictation: the speech model (about 840 MB) unloads after 10 minutes without dictation and reloads when you press the key. It loads in about 0.35 s while you talk, so the first clip after a break is not slower.
 
