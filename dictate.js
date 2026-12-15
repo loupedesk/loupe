@@ -62,6 +62,8 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
     exe = path.basename(frontExe() || '');
     phase = 'rec'; locked = lock;
     send({ cmd: 'start', tag: NAME[styleOf(exe)], locked: lock });
+    const w = whisper(); if (w) server(w); // reload an unloaded model while you talk
+    idle();
   }
   let waitTimer = null;
   const stop = () => {
@@ -142,6 +144,13 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
   // multi-second cold reads off a hard disk (measured 2026-12-11). The CLI stays the fallback until the server answers.
   let srv = null; // { key, child, url, ready }
   const stopServer = () => { if (srv) { try { srv.child.kill(); } catch {} srv = null; } };
+  // unloaded after 10 min without dictation (about 840 MB held), reloaded on the next key press (Julian, 2026-12-14)
+  const IDLE = 10 * 60e3;
+  let idleT = null;
+  const idle = () => {
+    clearTimeout(idleT);
+    idleT = setTimeout(() => { if (phase !== 'idle') return idle(); if (srv) { log('whisper-server: unloaded after 10 min idle'); stopServer(); } }, IDLE);
+  };
   function startServer(w) {
     const exe = path.join(path.dirname(w.cli), 'whisper-server.exe');
     if (!fs.existsSync(exe)) return;
@@ -151,10 +160,10 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
       probe.close(() => {
         if (srv || !gameTimer) return; // started meanwhile, or dictation went off
         const child = spawn(exe, ['-m', w.model, '-t', String(Math.min(8, os.cpus().length)), '--host', '127.0.0.1', '--port', String(port)], { windowsHide: true, stdio: 'ignore' });
-        const s = srv = { key: w.cli + '|' + w.model, child, url: `http://127.0.0.1:${port}/inference`, ready: false };
+        const s = srv = { key: w.cli + '|' + w.model, child, url: `http://127.0.0.1:${port}/inference`, ready: false, t0: Date.now() };
         child.on('exit', () => { if (srv === s) srv = null; });
         child.on('error', e => { log('whisper-server: ' + e.message); if (srv === s) srv = null; });
-        const ping = n => fetch(`http://127.0.0.1:${port}/`).then(() => { s.ready = true; }, () => { if (srv === s && n) setTimeout(ping, 250, n - 1); });
+        const ping = n => fetch(`http://127.0.0.1:${port}/`).then(() => { s.ready = true; log(`whisper-server: ready in ${Date.now() - s.t0} ms`); }, () => { if (srv === s && n) setTimeout(ping, 250, n - 1); });
         ping(120); // the model loads in about a second, slower off a cold hard disk
       });
     });
@@ -169,7 +178,12 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
     // whisper reads a 30 s window by default; a context sized to the clip is 3x faster on a CPU (measured 2026-12-11)
     const ac = Math.min(1500, Math.max(384, Math.ceil(secs * 50) + 128));
     const hint = (cfg.dict || []).map(d => d && d.to).filter(Boolean).join(', ').slice(0, 300);
-    const s = server(w);
+    server(w);
+    // the model is still loading (first clip after an unload): wait for it rather than cold-start the CLI as well
+    const t = Date.now();
+    while (srv && !srv.ready && Date.now() - t < 10e3) await new Promise(r => setTimeout(r, 50));
+    if (Date.now() - t > 50) log(`whisper-server: clip waited ${Date.now() - t} ms for the model`);
+    const s = srv && srv.ready ? srv : null;
     if (s) try {
       const form = new FormData();
       form.append('file', new Blob([fs.readFileSync(wav)], { type: 'audio/wav' }), 'clip.wav');
@@ -213,7 +227,7 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
       log('dictation: ' + e.message);
       send({ phase: 'error', text: 'Whisper failed' });
     } finally {
-      phase = 'idle';
+      phase = 'idle'; idle();
       fs.rm(wav, { force: true }, () => {});
     }
   }
@@ -235,12 +249,13 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
     watch();
     gameTimer = setInterval(watch, 5000);
     const w = whisper(); if (w) server(w); // warm before the first clip
+    idle();
     try { pasteLastOk = globalShortcut.register('Shift+Alt+Z', () => { if (hist[0] && !game) paste(hist[0].out, false); }); } catch { pasteLastOk = false; }
   }
   function disable() {
     clearInterval(timer); clearInterval(gameTimer); timer = gameTimer = null;
     try { globalShortcut.unregister('Shift+Alt+Z'); } catch {}
-    cancel(); stopServer();
+    cancel(); clearTimeout(idleT); stopServer();
   }
   // shortcut: a hard LOUPE crash leaves its whisper-server (about 300 MB, idle) running until reboot; upgrade to a
   // Windows job object if orphans show up
