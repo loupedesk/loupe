@@ -58,6 +58,15 @@ async function findPython(exists = fs.existsSync, sh = run) {
   return null;
 }
 
+// rename, or copy then delete when the two paths sit on different volumes as Windows sees them (EXDEV): a LOUPE
+// started from a Claude app shell has its AppData writes redirected, so even a rename inside one folder can fail (#81)
+function move(from, to) {
+  try { fs.renameSync(from, to); } catch (e) {
+    if (e.code !== 'EXDEV') throw e;
+    fs.copyFileSync(from, to); fs.rmSync(from, { force: true });
+  }
+}
+
 // Mac: unpack the signed zip (root folder hush/) into dir/app, swapping out the old copy only once the new one is whole
 async function unpack(zip, dir, sh = run) {
   const tmp = path.join(dir, 'app.new'), app = path.join(dir, 'app'), old = path.join(dir, 'app.old');
@@ -136,7 +145,7 @@ function create({ dir, onChange, log = () => {}, get = httpGet, flag = null, hel
       while (want && child && st.holding) await new Promise(r => setTimeout(r, 1000));
       await stop();
       if (mac) { await unpack(dl, dir, sh); fs.rmSync(dl, { force: true }); }
-      else fs.renameSync(dl, exe); // replaces in place, so a locked file keeps the old exe
+      else move(dl, exe); // replaces in place, so a locked file keeps the old exe
       fs.writeFileSync(verFile, rel.v);
       set({ version: rel.v, note: '' });
       log(`hush: updated to ${rel.v}`);
@@ -191,4 +200,4 @@ function saveMacKeys(file, id, secret) {
   fs.renameSync(tmp, file);
 }
 
-module.exports = { create, latest, fetchSigned, newer, findPython, unpack, saveMacKeys, MAC_MIN };
+module.exports = { create, latest, fetchSigned, newer, findPython, unpack, saveMacKeys, move, MAC_MIN };
