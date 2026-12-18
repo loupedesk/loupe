@@ -2,6 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## Next
+
+- Settings, Island: the Top preview is a notch tab hanging from the top edge again. It rendered as a tall black block because the bottom-right placement rules overrode it.
+
 ## 0.3.24 (2026-12-16)
 
 - Hush installs on Windows when the system refuses to rename the download in place (EXDEV): LOUPE copies it instead (#81).
