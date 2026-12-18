@@ -2,7 +2,9 @@
 // Windows: LOUPE fetches the release exe and runs `Hush.exe --headless`. macOS: it fetches the release zip, unpacks it and
 // runs `python3 hush.py --headless` (Hush 1.8.0 and later need nothing but the standard library there). Either way the
 // download's .sig is checked against the release keys (Windows Hello, or the ed25519 recovery key) before it is kept, and
-// LOUPE talks to Hush over stdio: JSON status lines out, commands in. Hush holds a per-login lock (a named mutex on
+// Hush now ships inside LOUPE (hush/ in this repo, resources/hush in the install): when `bundled` points at an existing file,
+// LOUPE runs that and skips the download, the signature check and the daily update, since the signed LOUPE installer covers it.
+// Without it (a dev run, an old install) everything above applies. LOUPE talks to Hush over stdio: JSON status lines out, commands in. Hush holds a per-login lock (a named mutex on
 // Windows, an flock on the Mac), so Discord is never muted twice. While LOUPE runs Hush it writes flag ({"pid"}), and the
 // Hush app (1.7.0 on Windows, 1.8.0 on the Mac) steps aside within 5 s, so one icon covers both. Until it has, LOUPE
 // checks the lock with held() (no process started) every 5 s.
@@ -80,11 +82,20 @@ async function unpack(zip, dir, sh = run) {
   fs.rmSync(tmp, { recursive: true, force: true }); fs.rmSync(old, { recursive: true, force: true });
 }
 
+// the version of the bundled copy: VERSION out of hush.py (Mac), or the VERSION.txt the release script wrote beside Hush.exe; '' if unknown
+function bundledVersion(file) {
+  try {
+    const py = file.endsWith('.py'), t = fs.readFileSync(py ? file : path.join(path.dirname(file), 'VERSION.txt'), 'utf8');
+    return (py ? (t.match(/^VERSION = "([^"]+)"/m) || [])[1] : t.trim()) || '';
+  } catch { return ''; }
+}
+
 function create({ dir, onChange, log = () => {}, get = httpGet, flag = null, held = () => false, mac = false, python = findPython,
-  sh = run }) {
-  const exe = path.join(dir, mac ? path.join('app', 'hush.py') : 'Hush.exe'), verFile = path.join(dir, 'version.txt');
+  sh = run, bundled = null, bundledVersion: bver = '' }) {
+  const packed = !!bundled && fs.existsSync(bundled); // the copy inside LOUPE wins over any download
+  const exe = packed ? bundled : path.join(dir, mac ? path.join('app', 'hush.py') : 'Hush.exe'), verFile = path.join(dir, 'version.txt');
   const dl = path.join(dir, mac ? 'hush.zip.new' : 'Hush.exe.new');
-  const have = () => { try { return fs.existsSync(exe) && fs.readFileSync(verFile, 'utf8').trim(); } catch { return ''; } };
+  const have = () => { if (packed) return bver; try { return fs.existsSync(exe) && fs.readFileSync(verFile, 'utf8').trim(); } catch { return ''; } };
   // phase: off | installing | running | standalone | failed. The rest comes from Hush's own status line.
   let st = { phase: 'off', version: have() }, child = null, want = false, retry = null, daily = null, busy = false;
   let py = null, finding = false; // Mac: the python3 that runs Hush, looked up once
@@ -101,7 +112,7 @@ function create({ dir, onChange, log = () => {}, get = httpGet, flag = null, hel
     }
     // Mac, -I: Hush's own folder and the standard library only, never PYTHONPATH or user site-packages
     const c = child = mac ? spawn(py, ['-I', exe, '--headless'], { stdio: ['pipe', 'pipe', 'ignore'], cwd: path.dirname(exe) })
-      : spawn(exe, ['--headless'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+      : spawn(exe, ['--headless'], { stdio: ['pipe', 'pipe', 'ignore'], cwd: path.dirname(exe), windowsHide: true });
     let buf = '';
     c.stdout.on('data', d => {
       buf += d;
@@ -137,8 +148,8 @@ function create({ dir, onChange, log = () => {}, get = httpGet, flag = null, hel
   async function update(manual) {
     if (busy) return; busy = true;
     try {
-      const rel = await latest(get, mac);
-      if (!newer(rel.v, have())) { if (manual) { set({ note: `Hush ${have()} is up to date` }); setTimeout(() => st.note.endsWith('up to date') && set({ note: '' }), 10e3); } return; }
+      const rel = packed ? { v: have() } : await latest(get, mac); // bundled: LOUPE's own release is the update
+      if (packed || !newer(rel.v, have())) { if (manual) { set({ note: `Hush ${have()} is up to date` }); setTimeout(() => st.note.endsWith('up to date') && set({ note: '' }), 10e3); } return; }
       if (have()) set({ note: `Downloading Hush ${rel.v}` });
       fs.mkdirSync(dir, { recursive: true });
       await fetchSigned(rel, dl, get);
@@ -163,7 +174,7 @@ function create({ dir, onChange, log = () => {}, get = httpGet, flag = null, hel
   async function enable() {
     want = true; own(true);
     const had = have();
-    if (!had) {
+    if (!had && !packed) {
       set({ phase: 'installing', note: '' });
       try { await update(false); } catch (e) {
         want = false; own(false);
@@ -200,4 +211,4 @@ function saveMacKeys(file, id, secret) {
   fs.renameSync(tmp, file);
 }
 
-module.exports = { create, latest, fetchSigned, newer, findPython, unpack, saveMacKeys, move, MAC_MIN };
+module.exports = { create, bundledVersion, latest, fetchSigned, newer, findPython, unpack, saveMacKeys, move, MAC_MIN };

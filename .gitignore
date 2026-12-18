@@ -4,3 +4,7 @@ dist-build/
 .claude/
 loupe.log
 mac/bin/
+hush/dist/
+hush/build/
+hush/VERSION.txt
+__pycache__/

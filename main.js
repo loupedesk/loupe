@@ -748,7 +748,9 @@ app.whenReady().then(() => {
     }
   } catch (e) { crash('hush lock check', e); }
   let onHushState = () => {}; // set by the Hush setup flow below
+  const hushBundled = app.isPackaged ? path.join(process.resourcesPath, 'hush', MAC ? 'hush.py' : 'Hush.exe') : null; // the Hush inside this install
   const hush = require('./hush').create({ dir: path.join(app.getPath('userData'), 'hush'), mac: MAC,
+    bundled: hushBundled, bundledVersion: hushBundled ? require('./hush').bundledVersion(hushBundled) : '',
     flag: path.join(HUSH_STATE, 'loupe.json'), held: hushHeld,
     onChange: () => { menu(); onHushState(); }, log: m => crash('hush', m) });
   // both installed: LOUPE takes Hush in once, so there is one tray icon. Turn off Hush in the tray keeps it off.
