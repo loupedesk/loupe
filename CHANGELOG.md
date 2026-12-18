@@ -2,6 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## Next
+
+- Hush now ships inside LOUPE, so LOUPE no longer downloads it.
+
 ## 0.3.25 (2026-12-18)
 
 - Hush setup: "Set up with Claude" on the Hush card opens Claude in a terminal to do the Discord steps in your Chrome. LOUPE catches the Client ID and secret from the clipboard, saves them and starts Hush. "Do it myself" opens a guide with Discord's developer page beside the steps.

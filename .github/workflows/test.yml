@@ -27,3 +27,5 @@ jobs:
       - run: npm audit --omit=dev --audit-level=high
       - run: npm test
       - run: node scripts/checks.js SEC-1
+      - run: python3 hush/test_hush.py # Hush's own checks; stdlib only off Windows
+        if: runner.os == 'macOS'

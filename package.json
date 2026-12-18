@@ -11,7 +11,8 @@
     "icons": "sh logo/export-icons.sh",
     "dist": "electron-builder --win nsis",
     "dist:mac": "sh mac/build.sh && electron-builder --mac",
-    "release": "node scripts/draft-release.js && electron-builder --win nsis --publish always && node scripts/check-pack.js && node scripts/sign-release.js --upload && node scripts/publish-release.js && node scripts/sign-release.js --mac",
+    "build:hush": "node scripts/build-hush.js",
+    "release": "node scripts/draft-release.js && node scripts/build-hush.js && electron-builder --win nsis --publish always && node scripts/check-pack.js && node scripts/sign-release.js --upload && node scripts/publish-release.js && node scripts/sign-release.js --mac",
     "test": "node --test && node sessions.js && node hooks.js"
   },
   "build": {
@@ -68,7 +69,17 @@
       "output": "dist"
     },
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "extraResources": [
+        {
+          "from": "hush/dist/Hush.exe",
+          "to": "hush/Hush.exe"
+        },
+        {
+          "from": "hush/VERSION.txt",
+          "to": "hush/VERSION.txt"
+        }
+      ]
     },
     "mac": {
       "target": [
@@ -89,6 +100,10 @@
         {
           "from": "mac/bin/menubar",
           "to": "menubar"
+        },
+        {
+          "from": "hush/hush.py",
+          "to": "hush/hush.py"
         }
       ]
     },
