@@ -2,6 +2,11 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## Next
+
+- Hush setup: "Set up with Claude" on the Hush card opens Claude in a terminal to do the Discord steps in your Chrome. LOUPE catches the Client ID and secret from the clipboard, saves them and starts Hush. "Do it myself" opens a guide with Discord's developer page beside the steps.
+- Add-ons that fail (Hush, Dictation) show the error with "Fix with Claude", "Retry" and "Copy details".
+
 ## 0.3.24 (2026-12-16)
 
 - Hush installs on Windows when the system refuses to rename the download in place (EXDEV): LOUPE copies it instead (#81).

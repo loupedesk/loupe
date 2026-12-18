@@ -42,7 +42,9 @@ function findWhisper(dir) {
   return cli && model ? { cli, model } : null;
 }
 
-function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
+function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log: logOut }) {
+  let lastError = ''; // the add-on fix prompt quotes it
+  const log = logOut, fail = m => { lastError = m; logOut(m); };
   const koffi = require('koffi');
   const user32 = koffi.load('user32.dll');
   const keyState = user32.func('int16 __stdcall GetAsyncKeyState(int vk)');
@@ -113,7 +115,7 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
         for (const list of Object.values(j.remapKeys || {})) for (const r of list || []) from.push(+String(r.originalKeys).split(';')[0]);
         if (vks.some(v => from.includes(v))) why.push('PowerToys remap');
       }
-    } catch (e) { log('hotkey check: ' + e.message); }
+    } catch (e) { fail('hotkey check: ' + e.message); }
     if (id === 'lctrl+lalt') why.push('Ctrl+Alt shortcuts start it for a moment');
     if (id === 'lctrl+lwin') why.push('Windows desktop shortcuts start it for a moment');
     return why.join(', ');
@@ -127,7 +129,7 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
     try { // Electron 45: async; copy every format out now, as new items (read()'s own can't be written back)
       saved = await Promise.all((await clipboard.read()).map(async it =>
         new ClipboardItem(Object.fromEntries(await Promise.all(it.types.map(async t => [t, await it.getType(t)]))))));
-    } catch (e) { log('clipboard save: ' + e.message); }
+    } catch (e) { fail('clipboard save: ' + e.message); }
     await clipboard.writeText(text);
     keybd(VK.CTRL, 0, 0, 0); tap(VK.V); keybd(VK.CTRL, 0, 2, 0);
     if (enter) { await new Promise(r => setTimeout(r, 120)); tap(VK.RETURN); }
@@ -136,7 +138,7 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
         if (await clipboard.readText() !== text) return; // something else copied meanwhile: leave it
         if (!saved) return; // the snapshot failed: leave the text rather than wipe what was there
         if (saved.length) await clipboard.write(saved); else clipboard.clear();
-      } catch (e) { log('clipboard restore: ' + e.message); }
+      } catch (e) { fail('clipboard restore: ' + e.message); }
     }, 800);
   }
 
@@ -162,7 +164,7 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
         const child = spawn(exe, ['-m', w.model, '-t', String(Math.min(8, os.cpus().length)), '--host', '127.0.0.1', '--port', String(port)], { windowsHide: true, stdio: 'ignore' });
         const s = srv = { key: w.cli + '|' + w.model, child, url: `http://127.0.0.1:${port}/inference`, ready: false, t0: Date.now() };
         child.on('exit', () => { if (srv === s) srv = null; });
-        child.on('error', e => { log('whisper-server: ' + e.message); if (srv === s) srv = null; });
+        child.on('error', e => { fail('whisper-server: ' + e.message); if (srv === s) srv = null; });
         const ping = n => fetch(`http://127.0.0.1:${port}/`).then(() => { s.ready = true; log(`whisper-server: ready in ${Date.now() - s.t0} ms`); }, () => { if (srv === s && n) setTimeout(ping, 250, n - 1); });
         ping(120); // the model loads in about a second, slower off a cold hard disk
       });
@@ -191,8 +193,8 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
       if (hint) form.append('prompt', hint);
       const r = await fetch(s.url, { method: 'POST', body: form, signal: AbortSignal.timeout(60e3) });
       if (r.ok) return await r.text();
-      log(`whisper-server: HTTP ${r.status}`);
-    } catch (e) { log('whisper-server: ' + e.message); }
+      fail(`whisper-server: HTTP ${r.status}`);
+    } catch (e) { fail('whisper-server: ' + e.message); }
     return new Promise((resolve, reject) => {
       const args = ['-m', w.model, '-f', wav, '-t', String(Math.min(8, os.cpus().length)), '-nt', '-np', '-ac', String(ac), ...(hint ? ['--prompt', hint] : [])];
       execFile(w.cli, args, { windowsHide: true, timeout: 60e3, maxBuffer: 4 << 20 }, (err, out) => err ? reject(err) : resolve(String(out)));
@@ -224,7 +226,7 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
       fs.writeFile(histPath, JSON.stringify(hist), () => {});
       send({ phase: 'done', words });
     } catch (e) {
-      log('dictation: ' + e.message);
+      fail('dictation: ' + e.message);
       send({ phase: 'error', text: 'Whisper failed' });
     } finally {
       phase = 'idle'; idle();
@@ -260,7 +262,7 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log }) {
   // shortcut: a hard LOUPE crash leaves its whisper-server (about 300 MB, idle) running until reboot; upgrade to a
   // Windows job object if orphans show up
   app.on('will-quit', stopServer);
-  const state = () => ({ on: !!gameTimer, game, whisper: whisper(), last: hist[0] || null, count: hist.length, keys: keys(), pasteLastOk });
+  const state = () => ({ on: !!gameTimer, game, whisper: whisper(), last: hist[0] || null, count: hist.length, keys: keys(), pasteLastOk, lastError });
   return { enable, disable, done, state, findWhisper };
 }
 

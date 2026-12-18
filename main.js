@@ -1,4 +1,4 @@
-const { app, BrowserWindow, screen, ipcMain, Tray, nativeImage, nativeTheme, shell, dialog, powerMonitor } = require('electron');
+const { app, BrowserWindow, WebContentsView, clipboard, screen, ipcMain, Tray, nativeImage, nativeTheme, shell, dialog, powerMonitor } = require('electron');
 const popups = require('./popups');
 const net = require('net');
 const fs = require('fs');
@@ -747,9 +747,10 @@ app.whenReady().then(() => {
       hushHeld = () => { const h = openMutex(0x00100000, false, 'Local\\Hush'); if (h) closeHandle(h); return !!h; }; // SYNCHRONIZE
     }
   } catch (e) { crash('hush lock check', e); }
+  let onHushState = () => {}; // set by the Hush setup flow below
   const hush = require('./hush').create({ dir: path.join(app.getPath('userData'), 'hush'), mac: MAC,
     flag: path.join(HUSH_STATE, 'loupe.json'), held: hushHeld,
-    onChange: () => menu(), log: m => crash('hush', m) });
+    onChange: () => { menu(); onHushState(); }, log: m => crash('hush', m) });
   // both installed: LOUPE takes Hush in once, so there is one tray icon. Turn off Hush in the tray keeps it off.
   const hushApp = MAC ? path.join(os.homedir(), 'Library', 'LaunchAgents', 'com.gigolajulian.hush.plist')
     : path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Hush', 'Hush.exe');
@@ -785,23 +786,113 @@ app.whenReady().then(() => {
   };
   // the same keys Hush's installer writes: user env vars on Windows (values go in on stdin, never on a command line), the
   // keys.json file (mode 600) on the Mac
-  ipcMain.handle('hush-keys', (e, k) => {
-    if (!keysWin || keysWin.isDestroyed() || e.sender !== keysWin.webContents) return 'Not allowed';
-    if (!k) return shell.openExternal('https://discord.com/developers/applications'), '';
-    const id = String(k.id || ''), secret = String(k.secret || '');
+  // save the two Discord values, from the keys window or the clipboard watcher: resolves '' or a line for the user.
+  // Also put into this process's env, which a Hush started later inherits.
+  const saveHushKeys = async (id, secret) => {
+    id = String(id || ''); secret = String(secret || '');
     if (!/^\d{15,22}$/.test(id)) return 'The Client ID is a long number, from the OAuth2 page.';
     if (!/^[\w-]{16,64}$/.test(secret)) return 'That secret does not look right. Reset Secret and copy it again.';
     if (MAC) {
-      try { require('./hush').saveMacKeys(path.join(HUSH_STATE, 'keys.json'), id, secret); return ''; }
+      try { require('./hush').saveMacKeys(path.join(HUSH_STATE, 'keys.json'), id, secret); }
       catch (err) { crash('hush keys', err); return 'Could not save the keys. Try again.'; }
+    } else {
+      const bad = await new Promise(res => {
+        const p = require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+          "$id,$s = @($input); [Environment]::SetEnvironmentVariable('DISCORD_CLIENT_ID',$id,'User'); [Environment]::SetEnvironmentVariable('DISCORD_CLIENT_SECRET',$s,'User')"],
+          { windowsHide: true, timeout: 20e3 }, e => res(!!e));
+        p.stdin.end(`${id}\n${secret}\n`);
+      });
+      if (bad) return 'Could not save the keys. Try again.';
     }
-    return new Promise(res => {
-      const p = require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-        "$id,$s = @($input); [Environment]::SetEnvironmentVariable('DISCORD_CLIENT_ID',$id,'User'); [Environment]::SetEnvironmentVariable('DISCORD_CLIENT_SECRET',$s,'User')"],
-        { windowsHide: true, timeout: 20e3 }, e => res(e ? 'Could not save the keys. Try again.' : ''));
-      p.stdin.end(`${id}\n${secret}\n`);
-    });
+    process.env.DISCORD_CLIENT_ID = id; process.env.DISCORD_CLIENT_SECRET = secret;
+    return '';
+  };
+  ipcMain.handle('hush-keys', (e, k) => {
+    if (!keysWin || keysWin.isDestroyed() || e.sender !== keysWin.webContents) return 'Not allowed';
+    if (!k) return shell.openExternal('https://discord.com/developers/applications'), '';
+    return saveHushKeys(k.id, k.secret);
   });
+
+  // Hush setup (hushsetup.js): a clipboard watcher that saves the Discord keys as they are copied, a guide window with
+  // Discord beside it, and terminals that run Claude. Progress goes to the settings window and the guide window as
+  // 'hush-setup-event' { step }. The secret is never logged or sent to a window.
+  const hs = require('./hushsetup');
+  let hushWin = null, awaitRun = false, lastHushErr = '', guideWatch = false;
+  const hsEmit = ev => { for (const w of [setupWin, hushWin]) if (w && !w.isDestroyed()) w.webContents.send('hush-setup-event', ev); };
+  const fromHs = e => [setupWin, hushWin].some(w => w && !w.isDestroyed() && e.sender === w.webContents);
+  const hushWatch = hs.watcher({ read: () => clipboard.readText(), save: saveHushKeys, emit: hsEmit, clear: () => clipboard.clear(),
+    onSaved: async () => { // the same as ticking Hush on in Settings, plus a restart: a Hush that is already running has not read the keys
+      awaitRun = true; lastHushErr = '';
+      if (!cfg.hush) { cfg.hush = true; saveCfg(); }
+      await hush.stop(); hush.enable(); menu();
+    } });
+  // Hush's status after a save: running, or what went wrong
+  onHushState = () => {
+    if (!awaitRun) return;
+    const h = hush.state();
+    if (h.phase === 'running' && h.keys !== false && ['connected to Discord', 'muting Discord', 'Discord not running', 'paused'].includes(h.status)) { awaitRun = false; hsEmit({ step: 'running' }); }
+    else if (h.phase === 'failed' && h.note && h.note !== lastHushErr) { lastHushErr = h.note; hsEmit({ step: 'error', text: h.note }); }
+    else if (h.phase === 'running' && h.keys !== false && h.status && h.status !== 'starting' && h.status !== lastHushErr) { lastHushErr = h.status; hsEmit({ step: 'error', text: h.status }); }
+  };
+  const discordUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' && x.hostname === 'discord.com'; } catch { return false; } };
+  function openHushSetup() {
+    if (hushWin && !hushWin.isDestroyed()) { hushWin.show(); return hushWin.focus(); }
+    hushWin = new BrowserWindow({ width: 1100, height: 720, minWidth: 800, minHeight: 520, autoHideMenuBar: true,
+      backgroundColor: '#101114', title: 'Set up Hush', icon: path.join(__dirname, 'icon.png'),
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    lockDown(hushWin);
+    hushWin.loadFile(path.join(__dirname, 'hush-setup.html'));
+    // Discord on the right 62%: its own session, no preload, nothing injected into it and its page never read
+    const view = new WebContentsView({ webPreferences: { partition: 'persist:discord', sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    const wc = view.webContents, w = hushWin;
+    w.contentView.addChildView(view);
+    const fit = () => { if (w.isDestroyed()) return; const [cw, ch] = w.getContentSize(), x = Math.round(cw * 0.38); view.setBounds({ x, y: 0, width: cw - x, height: ch }); };
+    fit(); w.on('resize', fit);
+    wc.setWindowOpenHandler(({ url }) => { if (discordUrl(url)) wc.loadURL(url); else if (httpUrl(url)) shell.openExternal(url); return { action: 'deny' }; });
+    wc.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+    const page = url => { if (!w.isDestroyed()) w.webContents.send('hush-setup-event', { step: 'page', url }); };
+    wc.on('did-navigate', (_, url) => page(url));
+    wc.on('did-navigate-in-page', (_, url, main) => { if (main) page(url); });
+    wc.loadURL('https://discord.com/developers/applications');
+    w.on('closed', () => { if (!wc.isDestroyed()) wc.close(); hushWin = null; if (guideWatch) hushWatch.stop(); });
+  }
+  // write the prompt to a file in the settings folder and open a terminal that runs claude on it
+  const launchClaude = async (text, file, chrome) => {
+    const claudePath = hs.findClaude();
+    if (!claudePath) return { ok: false, why: 'no-claude' };
+    const dir = app.getPath('userData'), promptFile = path.join(dir, file);
+    try { fs.writeFileSync(promptFile, text, 'utf8'); } catch (err) { crash('hush setup', err); return { ok: false, why: 'write' }; }
+    const { cmd, args } = hs.launchArgs({ platform: process.platform, claudePath, promptFile, chrome, cwd: dir });
+    return new Promise(res => {
+      const c = require('child_process').spawn(cmd, args, { detached: true, stdio: 'ignore', cwd: dir });
+      c.once('error', err => { crash('hush setup launch', err); res({ ok: false, why: 'launch' }); });
+      c.once('spawn', () => { c.unref(); res({ ok: true }); });
+    });
+  };
+  ipcMain.handle('hush-setup', async (e, mode) => {
+    if (!fromHs(e)) return { ok: false, why: 'not-allowed' };
+    if (mode === 'cancel') { hushWatch.stop(); return { ok: true }; }
+    if (mode === 'guide') { guideWatch = true; openHushSetup(); hushWatch.start(); return { ok: true }; }
+    if (mode !== 'claude') return { ok: false, why: 'bad-mode' };
+    const r = await launchClaude(hs.prompts.setup(), 'hush-setup-prompt.txt', true);
+    if (r.ok) { guideWatch = false; hushWatch.start(); }
+    return r;
+  });
+  // the add-on fix prompt (hushsetup.js prompts.fix) from an add-on's last error, the version, the OS and the log tail
+  const addonFixText = a => {
+    const addon = a && a.addon;
+    if (addon !== 'hush' && addon !== 'dictation') return null;
+    const h = addon === 'hush' ? hush.state() : dict && dict.state();
+    const error = !h ? 'Dictation is not available on this OS' : h.lastError || h.note || (addon === 'dictation' && !h.whisper ? 'No whisper.cpp model found in the folder picked in Settings' : 'It is not running');
+    const dir = app.getPath('userData');
+    return hs.prompts.fix({ addon, error, version: app.getVersion(), os: `${MAC ? 'macOS' : 'Windows'} ${os.release()}`, dir, log: hs.tail(path.join(dir, 'loupe.log'), 40) });
+  };
+  ipcMain.handle('addon-fix', async (e, a) => {
+    if (!fromSetup(e)) return { ok: false, why: 'not-allowed' };
+    const text = addonFixText(a);
+    return text ? launchClaude(text, 'addon-fix-prompt.txt', false) : { ok: false, why: 'bad-addon' };
+  });
+  ipcMain.handle('addon-fix-text', (e, a) => (fromSetup(e) ? addonFixText(a) : null));
   // Windows: drag the island sideways along its edge (#10). dx is the cursor travel since the press.
   let dragFrom = 0;
   ipcMain.on('drag', (_, { phase, dx }) => {
@@ -955,7 +1046,8 @@ app.whenReady().then(() => {
         goo: !!cfg.goo, hush: !!cfg.hush, where: whereNow(), glass: cfg.glass || 'dark', ...islandcfg.effective(cfg, MAC),
         closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0), dictate: !!cfg.dictate,
         dictKey: cfg.dictKey || 'rctrl', dictMode: cfg.dictMode || 'toggle' },
-      dict: dict ? (st => ({ whisper: st.whisper && path.basename(st.whisper.model), keys: st.keys, game: st.game, pasteLastOk: st.pasteLastOk }))(dict.state()) : null };
+      dict: dict ? (st => ({ whisper: st.whisper && path.basename(st.whisper.model), keys: st.keys, game: st.game, pasteLastOk: st.pasteLastOk, lastError: st.lastError || null }))(dict.state()) : null,
+      hushSt: hush ? (h => ({ phase: h.phase, keys: h.keys, lastError: h.lastError || null }))(hush.state()) : null };
   };
   function sendSetup() { if (setupWin && !setupWin.isDestroyed()) setupWin.webContents.send('setup', setupState()); }
   function openSetup(mode) {
@@ -999,6 +1091,7 @@ app.whenReady().then(() => {
     if (a === 'link') { if (linkState().state === 'node') getNode(); else link(); } // link() shows its result, then menu() repaints here
     else if (a === 'details') hookCheck();
     else if (a === 'whisper' && dict) await pickWhisper();
+    else if (a === 'hushkeys') hushKeys();
     else if (a === 'reset' && !MAC) { cfg.dx = 0; saveCfg(); place(); menu(); }
     else if (a === 'updates') { if (ready) install(); else if (app.isPackaged) checkUpdates(true); }
     else if (a === 'quit') app.quit();

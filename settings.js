@@ -30,7 +30,58 @@ const svg = (k, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 16 16" 
 const tg = f => `<button class="tg" data-k="${f.k}" aria-pressed="${on(f.k)}" aria-label="${f.n}"></button>`;
 const card = (f, wide) => `<div class="card${on(f.k) ? ' on' : ''}${wide ? ' wide' : ''}"><div class="hd"><span class="ic">${svg(f.ic)}</span>` +
   `<span class="nm">${f.n}</span>${f.tag ? `<span class="tag">${f.tag}</span>` : ''}${wide ? '' : tg(f)}</div>` +
-  (wide ? `<p class="tx">${f.d}</p>${tg(f)}` : `<p>${f.d}</p>`) + '</div>';
+  (wide ? `<p class="tx">${f.d}</p>${tg(f)}` : `<p>${f.d}</p>`) + (f.k === 'hush' ? hushExtra() : '') + '</div>';
+
+// Hush setup and fix. Main sends 'hush-setup-event'; the secret never reaches this window. `done` counts ticked steps of the six.
+// S.hushSt ({ phase, keys, lastError }) and S.dict.lastError are read when main sends them; without them the setup buttons show and no fix block does.
+const call = (f, ...a) => (typeof api[f] === 'function' ? Promise.resolve(api[f](...a)).catch(() => null) : Promise.resolve(null));
+const HS = { active: false, claude: true, done: 0, running: false, err: '', note: '' }, FX = {};
+const HSTEPS = [['Claude opens Discord', 'In your Chrome, where you are signed in', 'Claude'], ['Makes an app named Hush', 'Asks you if a terms box needs a tick', 'Claude'],
+  ['Adds the redirect', 'OAuth2, http://localhost', 'Claude'], ['Copies the Client ID', 'LOUPE catches it from the clipboard', 'Claude'],
+  ['Reset Secret, then Copy', 'The one click that stays yours', 'you'], ['Hush is running', 'Keys saved where Hush reads them', 'LOUPE']];
+const fixBlock = (addon, err) => err ? `<div class="log">${esc(err)}</div><div class="row"><button class="btn p" data-fx="fix" data-ad="${addon}">Fix with Claude</button>` +
+  `<button class="btn" data-fx="retry" data-ad="${addon}">Retry</button><button class="link" data-fx="copy" data-ad="${addon}">Copy details</button></div>` +
+  (FX[addon] ? `<div class="note">${esc(FX[addon])}</div>` : '') : '';
+function hushExtra() {
+  const h = S.hushSt || {}, tag = HS.running ? 'running' : HS.active ? 'setting up' : '';
+  let x = '';
+  if (HS.active) {
+    x = (tag ? `<div><span class="tag${HS.running ? ' o' : ''}">${tag}</span></div>` : '') +
+      (HS.claude ? '' : '<div class="note">Follow the steps in the Set up Hush window. This card turns to running when it is done.</div>') +
+      (HS.claude ? `<ol class="stp">${HSTEPS.map(([t, d, w], k) => `<li class="${k < HS.done ? 'done' : k === HS.done ? 'now' + (w === 'you' ? ' you' : '') : ''}"><span class="n">${k < HS.done ? '✓' : k + 1}</span>` +
+        `<span>${t}<small>${d}</small></span><span class="who">${w === 'Claude' && !HS.claude ? '' : w}</span></li>`).join('')}</ol>` : '');
+    if (HS.err) x += `<div class="note">${esc(HS.err)}</div>` + fixBlock('hush', HS.err);
+  } else if (!S.cfg.hush || h.keys === false || !S.hushSt) {
+    x = '<div class="row"><button class="btn p" data-hs="claude">Set up with Claude</button><button class="link" data-hs="guide">Do it myself</button><button class="link" data-a="hushkeys">Enter keys by hand</button></div>';
+  }
+  if (!HS.active && (h.lastError || (S.cfg.hush && h.phase === 'failed' && h.note))) x += fixBlock('hush', h.lastError || h.note);
+  if (HS.note) x += `<div class="note">${esc(HS.note)}</div>`;
+  return x ? `<div class="hx">${x}</div>` : '';
+}
+async function startHush(mode) {
+  HS.note = ''; HS.err = '';
+  let r = await call('hushSetup', mode);
+  if (mode === 'claude' && !(r && r.ok)) { HS.note = 'Claude is not installed here, so here is the guide.'; mode = 'guide'; r = await call('hushSetup', 'guide'); }
+  if (r && r.ok) { Object.assign(HS, { active: true, claude: mode === 'claude', done: 0, running: false }); }
+  paint();
+}
+async function fixAction(addon, what) {
+  const text = await call('addonFixText', { addon });
+  const copy = () => (text && navigator.clipboard ? navigator.clipboard.writeText(text).catch(() => {}) : null);
+  if (what === 'retry') { FX[addon] = ''; await call('setupSet', addon === 'hush' ? 'hush' : 'dictate', true).then(set); HS.err = ''; }
+  else if (what === 'copy') { await copy(); FX[addon] = text ? 'Details copied.' : 'Nothing to copy.'; }
+  else { const r = await call('addonFix', { addon }); if (r && r.ok) FX[addon] = ''; else { await copy(); FX[addon] = 'Claude is not installed. Details copied instead.'; } }
+  paint();
+}
+api.onHushSetup && api.onHushSetup(e => {
+  if (!e || e.step === 'page') return;
+  if (e.step === 'error') HS.err = String(e.text || '');
+  else if (e.step === 'id') Object.assign(HS, { active: true, done: Math.max(HS.done, 4), err: '' });
+  else if (e.step === 'secret') Object.assign(HS, { active: true, done: Math.max(HS.done, 5), err: '' });
+  else if (e.step === 'saved') Object.assign(HS, { active: true, done: Math.max(HS.done, 5), err: '' });
+  else if (e.step === 'running') Object.assign(HS, { active: true, done: 6, running: true, err: '' });
+  paint();
+});
 
 function paint() {
   if (!S) return;
@@ -75,6 +126,7 @@ function paint() {
       : S.cfg.dictMode === 'hold' ? `Hold ${key}, talk, let go. Text pastes where you type.` : `Tap ${key}, talk, tap again. Text pastes where you type.`;
     $('#s-whisper').textContent = S.dict.whisper || 'Not found: choose the whisper.cpp folder';
     $('#dict-tg').setAttribute('aria-pressed', String(!!S.cfg.dictate));
+    const df = $('#dict-fix'); df.hidden = !S.dict.lastError; df.innerHTML = fixBlock('dictation', S.dict.lastError);
   }
   // island rows
   $$('.win-only').forEach(r => (r.hidden = S.mac));
@@ -174,6 +226,10 @@ $('#isl-set').addEventListener('click', e => {
 }
 
 document.addEventListener('click', e => {
+  const hb = e.target.closest('[data-hs]');
+  if (hb) return void startHush(hb.dataset.hs);
+  const fb = e.target.closest('[data-fx]');
+  if (fb) return void fixAction(fb.dataset.ad, fb.dataset.fx);
   const t = e.target.closest('.tg[data-k]');
   if (t) return void api.setupSet(t.dataset.k, !on(t.dataset.k)).then(set);
   const w = e.target.closest('.pk[data-w]');

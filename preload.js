@@ -19,6 +19,10 @@ contextBridge.exposeInMainWorld('loupe', {
   onLink: cb => ipcRenderer.on('link', (_, l) => cb(l)), // a bad Claude link { state, problem }, or null
   link: a => ipcRenderer.send('link', a), // Link Claude / Repair link, or 'node' to open nodejs.org
   hushKeys: keys => ipcRenderer.invoke('hush-keys', keys), // Hush keys window: save { id, secret }, or null opens Discord's page
+  hushSetup: mode => ipcRenderer.invoke('hush-setup', mode), // 'claude' | 'guide' | 'cancel' -> { ok } or { ok: false, why: 'no-claude' | 'write' | 'launch' | 'not-allowed' }
+  onHushSetup: cb => ipcRenderer.on('hush-setup-event', (_, e) => cb(e)), // { step: 'id' (+ id) | 'secret' | 'saved' | 'running' | 'error' (+ text) | 'page' (+ url) }
+  addonFix: a => ipcRenderer.invoke('addon-fix', a), // { addon: 'hush' | 'dictation' }: opens a terminal that runs claude on the fix prompt -> { ok } or { ok: false, why }
+  addonFixText: a => ipcRenderer.invoke('addon-fix-text', a), // the same prompt as text, for Copy details (null for a bad add-on)
   // the settings window (settings.html); main answers only that window
   onDict: cb => ipcRenderer.on('dict', (_, m) => cb(m)), // dictation: { cmd: start|stop|cancel|lock } or { phase }
   dictAudio: a => ipcRenderer.send('dict-audio', a), // { bytes: Uint8Array (16 kHz WAV), secs, heard }

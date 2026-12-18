@@ -176,6 +176,27 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .iw .gdis { opacity:.45; pointer-events:none; }
 @media (max-width:520px) { .iw .gr { flex-wrap:wrap; } .iw .lks { grid-template-columns:1fr; } }
 
+/* Hush setup steps and add-on fix lines (card .hx, dictation .fxrow). Mock: mock/hush-setup.html */
+.card.wide:has(.hx) { flex-wrap: wrap; }
+.hx { flex-basis: 100%; display: flex; flex-direction: column; gap: 10px; }
+.card .hx .tag.o { color: #4cd97b; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.link { background: none; border: 0; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; padding: 6px 4px; font-size: 13px; }
+.stp { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.stp li { display: flex; gap: 12px; align-items: flex-start; padding: 9px 12px; border-radius: 10px; background: var(--base); color: var(--faint); transition: background .2s, color .2s; }
+.stp .n { width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center; font: 11px var(--mono); background: #1c1c1f; color: var(--faint); }
+.stp li.now { color: var(--fg); background: #1a1b1f; }
+.stp li.now .n { background: var(--accent); color: var(--accent-ink); }
+.stp li.done { color: var(--dim); }
+.stp li.done .n { background: var(--fg); color: var(--base); }
+.stp li.you .n { background: #ff9f43; color: #1b0f00; }
+.stp small { display: block; font-size: 12.5px; color: var(--faint); margin-top: 2px; }
+.stp .who { font: 10.5px var(--mono); margin-left: auto; padding-top: 3px; color: var(--faint); white-space: nowrap; }
+.log { font: 11.5px/1.5 var(--mono); color: var(--faint); background: var(--base); border-radius: 8px; padding: 9px 11px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.note { font: 12px var(--mono); color: var(--faint); }
+.rows > .fxrow { flex-direction: column; align-items: stretch; gap: 8px; }
+.rows .fxrow .log { background: #0b0c0e; }
+
 /* the narrowest window, 760 x 560 */
 @media (max-width: 900px) {
   .fr { grid-template-columns: 30% 1fr; }
@@ -281,6 +302,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   <div class="lbl win-only">Dictation</div>
   <div class="rows win-only">
     <div><span class="t"><span>Dictation</span><span id="s-dict"></span></span><button class="tg" id="dict-tg" data-k="dictate" aria-label="Dictation"></button></div>
+    <div class="fxrow" id="dict-fix" hidden></div>
     <div><span class="t"><span>Hotkey</span><span id="s-dkey"></span></span><span class="chips" data-o="dictKey" id="dkeys"></span></div>
     <div><span class="t"><span>Mode</span></span><span class="chips" data-o="dictMode"><button data-v="toggle">Press to start and stop</button><button data-v="hold">Hold to talk</button></span></div>
     <div><span class="t"><span>Whisper</span><span class="mono" id="s-whisper"></span></span><button class="btn" data-a="whisper">Choose folder</button></div>
