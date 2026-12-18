@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Set up Hush</title>
+<style>
+/* LOUPE tokens, from settings.html. The Discord page sits beside this one (main places it on the right 62%). */
+:root {
+  color-scheme: dark;
+  --base: #101114; --tile: #151517; --tile2: #1c1c1f;
+  --fg: #ececec; --dim: #a6a6ac; --faint: #939399;
+  --accent: #5fc3d3; --accent-hover: #79d3e0; --accent-ink: #061214; --warn: #ff9f43; --ok: #4cd97b;
+  --sans: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace;
+  --ease: cubic-bezier(.32,.72,0,1);
+}
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; height: 100%; background: var(--base); color: var(--fg); font: 14px/1.45 var(--sans); user-select: none; }
+body { display: flex; flex-direction: column; gap: 14px; padding: 22px 22px 20px; overflow: auto; width: 38%; min-width: 360px; } /* main puts the Discord page on the right 62% */
+button { font: inherit; color: inherit; cursor: pointer; border: 0; }
+:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+[hidden] { display: none !important; }
+h1 { margin: 0; font-size: 24px; font-weight: 400; letter-spacing: -.01em; }
+.sub { margin: 0; color: var(--dim); }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.steps li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--tile); color: var(--faint); transition: background .2s, color .2s; }
+.steps .n { width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center; font: 11px var(--mono); background: var(--tile2); color: var(--faint); transition: background .2s, color .2s; }
+.steps li.now { color: var(--fg); background: #1a1b1f; }
+.steps li.now .n { background: var(--accent); color: var(--accent-ink); }
+.steps li.done { color: var(--dim); }
+.steps li.done .n { background: var(--fg); color: var(--base); }
+.steps small { display: block; font-size: 12.5px; color: var(--faint); margin-top: 2px; }
+.steps li.now small { color: var(--dim); }
+.ok { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 10px; background: var(--tile); color: var(--fg); }
+.ok i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+.ok .btn { margin-left: auto; }
+.foot { margin-top: auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.btn { height: 34px; padding: 0 16px; border-radius: 999px; background: var(--tile2); font-size: 13px; white-space: nowrap; transition: background .15s, transform .15s var(--ease); }
+.btn:hover { background: #26262a; }
+.btn:active { transform: scale(.97); }
+.link { background: none; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; padding: 6px 4px; font-size: 13px; }
+.note { font: 12px var(--mono); color: var(--faint); min-height: 1.4em; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style></head>
+<body>
+<h1>Connect Discord</h1>
+<p class="sub">Hush needs its own Discord app. Follow the lit step on the right.</p>
+<ol class="steps" id="steps"></ol>
+<div class="ok" id="ok" hidden><i></i><span id="ok-t"></span><button class="btn" id="close">Close</button></div>
+<div class="note" id="note"></div>
+<div class="foot"><button class="btn" id="again">Start over</button><button class="link" id="fix">Stuck? Fix with Claude</button></div>
+<script src="hush-setup-steps.js"></script>
+<script src="hush-setup.js"></script>
+</body></html>

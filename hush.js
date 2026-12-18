@@ -88,7 +88,7 @@ function create({ dir, onChange, log = () => {}, get = httpGet, flag = null, hel
   // phase: off | installing | running | standalone | failed. The rest comes from Hush's own status line.
   let st = { phase: 'off', version: have() }, child = null, want = false, retry = null, daily = null, busy = false;
   let py = null, finding = false; // Mac: the python3 that runs Hush, looked up once
-  const set = p => { st = { ...st, ...p }; onChange(st); };
+  const set = p => { st = { ...st, ...p }; if (p.phase === 'failed' && p.note) st.lastError = p.note; onChange(st); }; // lastError: what the add-on fix prompt quotes
 
   async function start() {
     if (child || finding || !want || !fs.existsSync(exe)) return;
@@ -150,7 +150,7 @@ function create({ dir, onChange, log = () => {}, get = httpGet, flag = null, hel
       set({ version: rel.v, note: '' });
       log(`hush: updated to ${rel.v}`);
     } catch (e) {
-      log(`hush: ${e.message}`);
+      log(`hush: ${e.message}`); st.lastError = e.message;
       fs.rmSync(dl, { force: true });
       if (have()) set({ note: /not signed/.test(e.message) ? `${e.message}, kept ${have()}` : manual ? 'Hush update check failed' : st.note });
       else throw e;

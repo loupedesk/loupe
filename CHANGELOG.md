@@ -2,8 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
-## Next
+## 0.3.25 (2026-12-18)
 
+- Hush setup: "Set up with Claude" on the Hush card opens Claude in a terminal to do the Discord steps in your Chrome. LOUPE catches the Client ID and secret from the clipboard, saves them and starts Hush. "Do it myself" opens a guide with Discord's developer page beside the steps.
+- Add-ons that fail (Hush, Dictation) show the error with "Fix with Claude", "Retry" and "Copy details".
 - Settings, Island: the Top preview is a notch tab hanging from the top edge again. It rendered as a tall black block because the bottom-right placement rules overrode it.
 
 ## 0.3.24 (2026-12-16)
