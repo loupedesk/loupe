@@ -2,9 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
-## Next
+## 0.3.26 (2026-12-18)
 
 - Hush now ships inside LOUPE, so LOUPE no longer downloads it.
+- Hush 1.8.1: with Quiet mute on, a Discord mic volume left at 0 is put back to your normal volume within 3 seconds.
 
 ## 0.3.25 (2026-12-18)
 
