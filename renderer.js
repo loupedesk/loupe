@@ -238,8 +238,9 @@ function renderAsk(s, waiting) {
   }
   who.append(el('span', 'sp'), el('span', 'wait', waiting > 0 ? `+${waiting} waiting` : ''));
   // In Claude: a labelled pill left of the answer buttons. Hands a held ask back to the thread, then opens the session.
-  const inApp = btn('', 'go', () => { if (a.req) send('app'); window.loupe.open(s.id); });
-  inApp.innerHTML = '<svg class="i"><use href="#out"/></svg>In Claude';
+  // Muse (muse.js) has no Claude thread to open: its cards are read-only, answered in the Muse app
+  const inApp = s.id.startsWith('muse:') ? el('span', 'mnote', 'Answer in the Muse app') : btn('', 'go', () => { if (a.req) send('app'); window.loupe.open(s.id); });
+  if (inApp.tagName === 'BUTTON') inApp.innerHTML = '<svg class="i"><use href="#out"/></svg>In Claude';
   // ×: close the card here. A held ask goes back to Claude Code, which then asks in the thread
   const close = el('button', 'link');
   close.title = 'Dismiss';

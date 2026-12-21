@@ -50,6 +50,7 @@
       "preload.js",
       "renderer.js",
       "sessions.js",
+      "muse.js",
       "hooks.js",
       "uninstall.js",
       "relay.js",

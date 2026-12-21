@@ -2,6 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## Unreleased
+
+- Muse shows on the island: it writes its turns and questions to D:\Dropbox\MUSE\status.jsonl and LOUPE shows them as sessions.
+
 ## 0.3.26 (2026-12-18)
 
 - Hush now ships inside LOUPE, so LOUPE no longer downloads it.
