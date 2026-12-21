@@ -581,9 +581,22 @@ app.whenReady().then(() => {
     reshape(); place(); sendCfg();
     if (MAC) { clearTimeout(shapeT); shapeT = setTimeout(() => { notchRaw = notch(); reshape(); }, 800); } // notch() asks osascript: once things settle
   };
-  screen.on('display-added', displays);
-  screen.on('display-removed', displays);
-  screen.on('display-metrics-changed', displays);
+  // Windows can fire these before the new layout has settled, or not at all (a monitor waking, an input switch):
+  // place again once it has, on wake and unlock too, and a slow look that snaps a stranded island back.
+  const displaysAgain = () => { displays(); setTimeout(displays, 400); setTimeout(displays, 1500); };
+  screen.on('display-added', displaysAgain);
+  screen.on('display-removed', displaysAgain);
+  screen.on('display-metrics-changed', displaysAgain);
+  powerMonitor.on('resume', displaysAgain);
+  powerMonitor.on('unlock-screen', displaysAgain);
+  setInterval(() => {
+    if (win.isDestroyed()) return;
+    const b = win.getBounds(), cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+    const inside = r => cx >= r.x && cx < r.x + r.width && cy >= r.y && cy < r.y + r.height;
+    // 'above' sits on the display over the main one, so any display counts there
+    const ok = cfg.where === 'above' ? screen.getAllDisplays().some(d => inside(d.bounds)) : inside(targetDisplay().bounds);
+    if (!ok) displays();
+  }, 5000);
   const sendCfg = () => {
     if (win.isDestroyed()) return;
     const L = islandcfg.effective(cfg, MAC);
