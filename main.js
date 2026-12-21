@@ -1221,6 +1221,12 @@ app.whenReady().then(() => {
   win.webContents.on('did-finish-load', () => procsTick(true));
 
   listen();
+  // Muse (the Instagram agent) writes its turns to a status file; muse.js shows them as sessions. cfg.muse: false turns it off.
+  if (cfg.muse !== false) try {
+    const dropbox = ['D:\\Dropbox', path.join(os.homedir(), 'Dropbox')].map(d => path.join(d, 'MUSE', 'status.jsonl'));
+    const file = cfg.musePath || dropbox.find(f => fs.existsSync(f)) || dropbox[MAC ? 1 : 0]; // a missing file is polled quietly
+    require('./muse').watchMuse({ file, apply: ev => apply(sessions, ev), onChange: push });
+  } catch (e) { crash('muse', e); }
   setInterval(push, 1000); // done -> idle fade, stale drop
   setInterval(releaseIfAway, 5000);
 
