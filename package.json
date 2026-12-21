@@ -128,7 +128,7 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
-    "koffi": "^3.3.8"
+    "koffi": "^3.5.1"
   },
   "allowScripts": {
     "electron@45.4.1": true,
