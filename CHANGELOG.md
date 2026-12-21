@@ -2,9 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
-## Unreleased
+## 0.3.27 (2026-12-20)
 
 - Muse shows on the island: it writes its turns and questions to D:\Dropbox\MUSE\status.jsonl and LOUPE shows them as sessions.
+- After a monitor or setup change the island finds its way back: it re-places itself once the screens settle, on wake and unlock, and snaps back if it ends up off screen.
 
 ## 0.3.26 (2026-12-18)
 
