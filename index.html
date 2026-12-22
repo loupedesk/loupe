@@ -216,8 +216,13 @@
   .notch .mini .verb { transform: translateX(var(--dx-verb, 0px)); }
   .notch .mini .side, .notch .mini .verb { transition: transform .6s cubic-bezier(.32,.72,0,1), opacity .3s; }
   .notch .mini.noverb .verb { opacity: 0; }
+  /* compact (a small screen, the ears would cover menus or menu bar icons): the orb alone beside the notch, or
+     nothing when both sides are full. Hover the orb or the notch and the panel opens as usual. */
+  .notch .mini.compact .proj, .notch .mini.compact .verb,
+  .notch .mini.compact .dwave, .notch .mini.compact .dtm, .notch .mini.compact .dtag { display: none !important; }
+  .notch .mini.gone .side { opacity: 0; }
   .notch .island:not(.open) { pointer-events: none; }
-  .notch .island:not(.open) .gap { pointer-events: auto; }
+  .notch .island:not(.open) .gap, .notch .island:not(.open) .mini.compact:not(.gone) .side { pointer-events: auto; }
   /* the notch's concave top shoulders, so the island reads as part of the hardware */
   .notch .goo .main::before, .notch .goo .main::after { content: ""; position: absolute; top: 20px; width: 8px; height: 8px; }
   .notch .goo .main::before { left: -8px; background: radial-gradient(circle at 0 100%, transparent 7.5px, #000 8px); }
