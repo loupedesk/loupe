@@ -193,7 +193,7 @@ function paintIsland() {
   const sig = JSON.stringify(opts);
   if (disp.dataset.sig !== sig) { disp.dataset.sig = sig; disp.innerHTML = opts.map(([v, t]) => `<button data-v="${esc(v)}">${esc(t)}</button>`).join(''); }
   const cur = String(C('display', 'main')), prim = ds.find(d => d.primary), shown = prim && cur === String(prim.id) ? 'main' : cur;
-  const DEF = { where: 'corner', size: 'normal', glass: 'dark', openOn: 'hover' };
+  const DEF = { where: 'corner', size: 'normal', openOn: 'hover' };
   $$('#isl-set .seg[data-ik]').forEach(seg => {
     const k = seg.dataset.ik, val = k === 'display' ? shown : String(C(k, DEF[k]));
     $$('button', seg).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === val)));
@@ -204,6 +204,12 @@ function paintIsland() {
   const nc = String(C('needColor', COLORS[0][0])).toLowerCase();
   $('#i-sw').innerHTML = COLORS.map(([c, n]) => `<button style="background:${c}" data-c="${c}" aria-label="${n}" aria-pressed="${c === nc}"></button>`).join('');
   $('#i-asiderow').classList.toggle('gdis', top || mac);
+  // Glass sliders; Blur needs Windows 11's acrylic (cfg.acrylic from main)
+  for (const k of ['see', 'blur']) { const r = $('#i-' + k), v = C(k, k === 'see' ? 18 : 0); r.value = v; r.style.setProperty('--p', v + '%'); $('#i-' + k + '-v').textContent = v + '%'; }
+  const acr = !!C('acrylic', false);
+  $('#i-blur').disabled = !acr; $('#i-blurrow').classList.toggle('gdis', !acr);
+  $('#i-blursub').textContent = acr ? 'How soft the desktop looks behind it' : mac ? 'Windows 11 only for now' : 'Needs Windows 11';
+  $$('#i-gp button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.see === +C('see', 18) && (!acr || +b.dataset.blur === +C('blur', 0)))));
   $('#i-asidesub').textContent = mac ? 'Windows only: slides left, then back' : 'Bottom right only: slides left, then back';
   paintPreview();
   $$('#isl-set .seg').forEach(thumb);
@@ -216,9 +222,11 @@ $('#isl-set').addEventListener('click', e => {
   if (seg && seg.dataset.ik) return put(seg.dataset.ik, b.dataset.v);
   if (b.dataset.look) return put(isTop() ? 'lookTop' : 'lookCorner', b.dataset.look);
   if (b.dataset.c) return put('needColor', b.dataset.c);
+  if (b.dataset.see) { put('see', +b.dataset.see); if (C('acrylic', false)) put('blur', +b.dataset.blur); return; }
   if (seg && seg.id === 'i-st') { PV.st = b.dataset.v; return paintPreview(); }
   if (b.id === 'i-nt') { PV.notif = true; paintPreview(); clearTimeout(PV.timer); PV.timer = setTimeout(() => { PV.notif = false; paintPreview(); }, 4000); }
 });
+$('#isl-set').addEventListener('input', e => { const r = e.target.closest('input[data-pk]'); if (r) put(r.dataset.pk, +r.value); });
 {
   const live = $('#i-live');
   live.onmouseenter = () => { PV.hov = lookId() === 'dot' || C('openOn', 'hover') === 'click' ? 'peek' : 'open'; paintPreview(); };

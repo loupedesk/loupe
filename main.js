@@ -12,6 +12,8 @@ const ipc = require('./ipc');
 const islandcfg = require('./islandcfg');
 
 const MAC = process.platform === 'darwin';
+// Windows 11 22H2+: acrylic backing for the Blur slider (BrowserWindow backgroundMaterial)
+const ACRYLIC = process.platform === 'win32' && +os.release().split('.')[2] >= 22621;
 // hooks run the relay from here, not from inside the app, so every update reaches it
 const RELAY = path.join(os.homedir(), '.loupe', 'relay.js');
 const W = 760, H = 460;
@@ -398,7 +400,7 @@ app.whenReady().then(() => {
 
   // Mac: the open panel's surface is a native frosted window just under LOUPE's own (a web page can't blur the
   // desktop). The renderer keeps it on the island's rect while open; null hides it.
-  let glass = null;
+  let glass = null, blurFit = () => {};
   if (MAC) {
     glass = new BrowserWindow({
       show: false, frame: false, resizable: false, movable: false, focusable: false, skipTaskbar: true, type: 'panel',
@@ -413,10 +415,44 @@ app.whenReady().then(() => {
     // tint: the menu bar's colour over this Mac's wallpaper (an Aerial, so there is no image to sample); LOUPE_TINT=r,g,b,a overrides
     const tint = process.env.LOUPE_TINT || '18,44,70,.45';
     glass.loadURL(`data:text/html,<style>html{background:rgba(${tint})}</style>`);
-    // a reload (display change to or from the notch, renderer crash, resume) drops the renderer that owned the glass;
-    // without a notch the new one never hides it, so it stayed stuck as an empty grey panel at the top
-    win.webContents.on('did-start-loading', () => { if (!glass.isDestroyed()) glass.hide(); });
+  } else if (ACRYLIC) {
+    // Windows 11: the Blur slider's surface, an acrylic window just under the island, with the system's rounded corners.
+    // Acrylic's own blur is fixed, so the slider sets how much of it shows (window opacity).
+    glass = new BrowserWindow({
+      show: false, frame: false, resizable: false, movable: false, focusable: false, skipTaskbar: true, hasShadow: false,
+      backgroundMaterial: 'acrylic', backgroundColor: '#00000000', roundedCorners: true, width: 100, height: 100,
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    });
+    lockDown(glass);
+    glass.setIgnoreMouseEvents(true);
+    glass.setAlwaysOnTop(true, 'screen-saver');
+    glass.loadURL('data:text/html,<style>html{background:transparent}</style>');
+    try { // no 1px light border round the acrylic (DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE)
+      const set = require('koffi').load('dwmapi.dll').func('int __stdcall DwmSetWindowAttribute(intptr_t hwnd, uint32 attr, _In_ uint32 *v, uint32 n)');
+      set(Number(glass.getNativeWindowHandle().readBigUInt64LE(0)), 34, [0xFFFFFFFE], 4);
+    } catch (e) { console.log('glass border', e.message); }
+    let blurRect = null;
+    const stack = () => { if (glass.isVisible() && !win.isDestroyed()) { glass.moveTop(); win.moveTop(); } };
+    const fit = () => {
+      if (glass.isDestroyed()) return;
+      const r = blurRect, a = (cfg.blur || 0) / 100;
+      if (!r || !a || win.isDestroyed() || !win.isVisible()) return glass.hide();
+      const o = win.getBounds(), z = win.webContents.getZoomFactor();
+      // at the screen's top edge, start 10px above it so the system's rounded top corners are off-screen (the island's top is square)
+      const up = r.y <= 0 ? 10 : 0, w = Math.max(1, Math.round(r.w * z)), h = Math.max(1, Math.round(r.h * z)) + up;
+      glass.setBounds({ x: Math.round(o.x + r.x * z), y: Math.round(o.y + r.y * z) - up, width: w, height: h });
+      glass.setOpacity(a);
+      if (!glass.isVisible()) glass.showInactive();
+      stack();
+    };
+    ipcMain.on('blur-rect', (e, r) => { if (e.sender === win.webContents) { blurRect = r && Number.isFinite(r.w) ? r : null; fit(); } });
+    blurFit = fit;
+    for (const ev of ['move', 'show', 'hide']) win.on(ev, fit);
+    win.on('always-on-top-changed', stack);
   }
+  // a reload (display change to or from the notch, renderer crash, resume) drops the renderer that owned the glass;
+  // the new one may never hide it (no notch, blur off), so it would stay stuck as an empty panel: hide it until it reports
+  if (glass) win.webContents.on('did-start-loading', () => { if (!glass.isDestroyed()) glass.hide(); });
   // Mac: a small helper (mac/menubar.swift) reports where the front app's menus end and where the menu bar icons
   // start; the renderer slides the left ear out of the way when menus reach it. Needs Accessibility for LOUPE.
   let axTrusted = null;   // Mac: whether the menu bar helper has Accessibility (null until it says)
@@ -1079,7 +1115,7 @@ app.whenReady().then(() => {
       login: app.isPackaged ? app.getLoginItemSettings().openAtLogin : null,
       link: { state: L.state, line: linkLine(L.state), problem: L.problem },
       cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, procs: !!cfg.procs, sound: !!cfg.sound,
-        goo: !!cfg.goo, hush: !!cfg.hush, where: whereNow(), glass: cfg.glass || 'dark', ...islandcfg.effective(cfg, MAC),
+        goo: !!cfg.goo, hush: !!cfg.hush, where: whereNow(), ...islandcfg.effective(cfg, MAC), acrylic: ACRYLIC,
         closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0), cx: cfg.cx ?? null, cy: cfg.cy ?? null, dictate: !!cfg.dictate,
         dictKey: cfg.dictKey || 'rctrl', dictMode: cfg.dictMode || 'toggle' },
       dict: dict ? (st => ({ whisper: st.whisper && path.basename(st.whisper.model), keys: st.keys, game: st.game, pasteLastOk: st.pasteLastOk, lastError: st.lastError || null }))(dict.state()) : null,

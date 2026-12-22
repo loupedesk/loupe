@@ -309,6 +309,23 @@ function renderAsk(s, waiting) {
   askEl.append(ft);
 }
 
+// Windows 11 Blur slider: main keeps an acrylic window (system rounded corners) on the island's visible surface; null hides it
+// (blur off, island gone, or faded out by Hide when idle)
+let blurOn = false, blurLast = '';
+function sendBlur() {
+  if (!window.loupe.blurRect) return;
+  const surf = document.querySelector('.goo .main') || island, r = surf.getBoundingClientRect(), wrap = island.closest('.wrap');
+  const shown = blurOn && r.bottom > 1 && r.width > 1 && r.height > 1 && +getComputedStyle(wrap).opacity > .05;
+  // the surface reaches above the screen edge: clip it at the top
+  const y = Math.max(0, r.top);
+  const rect = shown ? { x: r.left, y, w: r.width, h: r.bottom - y } : null;
+  const key = JSON.stringify(rect);
+  if (key !== blurLast) { blurLast = key; window.loupe.blurRect(rect); }
+}
+new ResizeObserver(sendBlur).observe(island);
+island.closest('.wrap').addEventListener('transitionend', sendBlur);
+addEventListener('resize', sendBlur);
+
 // --- open / close: the island morphs between its two sizes, content fades in on top
 const EASE = 'cubic-bezier(.32,.72,0,1)'; // fast start, long soft settle
 let morph = null, fading = null, closeDelay = 300, closing = null;
@@ -327,8 +344,8 @@ window.loupe.onConfig(c => {
   R.toggle('open-click', c.openOn === 'click'); R.toggle('hide-idle', !!c.hideIdle);
   const need = /^#[0-9a-f]{6}$/i.test(c.needColor) ? c.needColor : '#5fc3d3';
   document.documentElement.style.setProperty('--accent', need); setNeed(need); kick();
-  document.documentElement.classList.toggle('glass-dark', (c.glass || 'dark') === 'dark');
-  document.documentElement.classList.toggle('glass-solid', c.glass === 'solid');
+  document.documentElement.style.setProperty('--op', String(1 - (Number.isInteger(c.see) ? c.see : 18) / 100)); // See-through slider
+  blurOn = !notch && c.blur > 0; sendBlur();
   volEl.value = master.gain.value = c.volume;
   showSound();
 });

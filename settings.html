@@ -127,6 +127,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .iw .seg button { position:relative; z-index:1; border:0; background:none; color:var(--dim); height:26px; padding:0 12px; border-radius:999px; font-size:12.5px; white-space:nowrap; transition:color .2s; }
 .iw .seg button[aria-pressed=true] { color:var(--fg); }
 .iw .seg .th { position:absolute; top:3px; bottom:3px; left:0; border-radius:999px; background:var(--hi); transition:transform .32s var(--ease), width .32s var(--ease); }
+.iw .sl { display:flex; align-items:center; gap:10px; width:min(240px,50%); }
+.iw .sl input { flex:1; appearance:none; height:22px; margin:0; background:none; cursor:pointer; }
+.iw .sl input::-webkit-slider-runnable-track { height:2px; border-radius:2px; background:linear-gradient(90deg,var(--fg) var(--p,0%),var(--line) var(--p,0%)); }
+.iw .sl input::-webkit-slider-thumb { appearance:none; width:14px; height:14px; margin-top:-6px; border-radius:50%; background:var(--fg); }
+.iw .sl input:disabled { cursor:default; }
+.iw .sl .v { width:34px; text-align:right; font-size:11px; color:var(--dim); }
 .iw .sws { display:flex; gap:8px; }
 .iw .sws button { width:20px; height:20px; padding:0; border-radius:50%; border:0; outline:2px solid transparent; outline-offset:2px; transition:outline-color .15s; }
 .iw .sws button[aria-pressed=true] { outline-color:var(--fg); }
@@ -279,7 +285,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
         <div class="gc">
           <div class="lks" id="i-looks"></div>
           <div class="gr"><span>Size</span><span class="seg" data-ik="size"><button data-v="small">Small</button><button data-v="normal">Normal</button><button data-v="large">Large</button></span></div>
-          <div class="gr"><span>Glass</span><span class="seg" data-ik="glass"><button data-v="clear">Clear</button><button data-v="dark">Dark</button><button data-v="solid">Solid</button></span></div>
+          <div class="gr"><span class="l">See-through<small>How much of the desktop shows through</small></span><span class="sl"><input type="range" id="i-see" data-pk="see" min="0" max="100" step="1" aria-label="See-through"><span class="v mono" id="i-see-v"></span></span></div>
+          <div class="gr" id="i-blurrow"><span class="l">Blur<small id="i-blursub">How soft the desktop looks behind it</small></span><span class="sl"><input type="range" id="i-blur" data-pk="blur" min="0" max="100" step="1" aria-label="Blur"><span class="v mono" id="i-blur-v"></span></span></div>
+          <div class="gr"><span>Glass presets</span><span class="seg" id="i-gp"><button data-see="42" data-blur="0">Clear</button><button data-see="18" data-blur="0">Dark</button><button data-see="0" data-blur="0">Solid</button><button data-see="45" data-blur="70">Frosted</button></span></div>
           <div class="gr"><span class="l">Needs you<small>Color of a session waiting on you</small></span><span class="sws" id="i-sw"></span></div>
         </div></section>
       <section><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Show on the island</h2>
