@@ -2,6 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.28 (2026-12-22)
+
+- On a small Mac screen the island no longer covers menus or menu bar icons: it folds to its orb beside the notch, and hovering the orb opens the panel.
+
 ## 0.3.27 (2026-12-20)
 
 - Muse shows on the island: it writes its turns and questions to D:\Dropbox\MUSE\status.jsonl and LOUPE shows them as sessions.
