@@ -412,6 +412,9 @@ app.whenReady().then(() => {
     // tint: the menu bar's colour over this Mac's wallpaper (an Aerial, so there is no image to sample); LOUPE_TINT=r,g,b,a overrides
     const tint = process.env.LOUPE_TINT || '18,44,70,.45';
     glass.loadURL(`data:text/html,<style>html{background:rgba(${tint})}</style>`);
+    // a reload (display change to or from the notch, renderer crash, resume) drops the renderer that owned the glass;
+    // without a notch the new one never hides it, so it stayed stuck as an empty grey panel at the top
+    win.webContents.on('did-start-loading', () => { if (!glass.isDestroyed()) glass.hide(); });
   }
   // Mac: a small helper (mac/menubar.swift) reports where the front app's menus end and where the menu bar icons
   // start; the renderer slides the left ear out of the way when menus reach it. Needs Accessibility for LOUPE.
