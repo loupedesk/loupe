@@ -479,22 +479,37 @@ if (notch && window.loupe.onMenubar) {
   const mini = island.querySelector('.mini'), side = mini.querySelector('.side'), gap = mini.querySelector('.gap'), orbS = $('orb-s');
   let bar = null;
   const home = () => {
-    mini.classList.remove('crowded', 'noverb');
+    mini.classList.remove('crowded', 'noverb', 'compact', 'gone');
     mini.style.removeProperty('--dx-side'); mini.style.removeProperty('--dx-verb');
     projEl.style.maxWidth = verbEl.style.maxWidth = '';
   };
+  // the orb alone, left of the notch; right of it when menus reach that far; hidden when both sides are full.
+  // No helper report (no Accessibility yet): compact too, since nothing says the ears are clear.
+  const compact = mx => {
+    mini.classList.add('compact');
+    const ol = mx + orbS.offsetLeft, nr = mx + gap.offsetLeft + gap.offsetWidth, w = orbS.offsetWidth;
+    if (!bar || bar.right <= ol - 6) return;
+    if (bar.status >= nr + 10 + w + 6) mini.style.setProperty('--dx-side', `${nr + 10 - ol}px`);
+    else mini.classList.add('gone');
+  };
   const ears = () => {
     if (island.classList.contains('open')) return; // the row is hidden; keep it as it is for when the panel closes
+    home();
+    if (island.classList.contains('idle') || !projEl.textContent) return;
     const mx = mini.getBoundingClientRect().left;
-    if (!bar || island.classList.contains('idle') || !projEl.textContent || bar.right <= mx + side.offsetLeft + 2) return home();
-    projEl.style.maxWidth = verbEl.style.maxWidth = '';
-    mini.classList.remove('noverb');
+    if (!bar) return compact(mx);
+    // the right ear's far edge (the verb, or the dictation wave), against where the menu bar icons start
+    const rEnd = Math.max(0, ...[verbEl, ...island.querySelectorAll('.dwave, .dtm, .dtag')].map(e => e.getBoundingClientRect().right));
+    const leftClear = bar.right <= mx + side.offsetLeft + 2, rightClear = rEnd <= bar.status - 6;
+    if (leftClear && rightClear) return;
+    if (leftClear) return compact(mx); // small screen: icons reach the right ear
     const x0 = Math.max(bar.right, mx + gap.offsetLeft + gap.offsetWidth) + 10; // past the menus and the notch
     const room = bar.status - 10 - x0, lead = orbS.offsetWidth + 7;
     const vw = verbEl.offsetWidth; // includes its 10px left padding, the space after the project
     if (lead + projEl.offsetWidth + vw > room) {
       let pmax = room - lead - Math.min(vw, 90);
       if (pmax < 40) { mini.classList.add('noverb'); pmax = room - lead; }
+      if (pmax < 40) { mini.classList.remove('noverb'); return compact(mx); } // not even a short project fits
       projEl.style.maxWidth = Math.max(pmax, 0) + 'px';
       if (!mini.classList.contains('noverb')) verbEl.style.maxWidth = Math.max(room - lead - projEl.offsetWidth - 10, 0) + 'px';
     }
