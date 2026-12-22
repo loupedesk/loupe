@@ -2,6 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.29 (2026-12-22)
+
+- Mac: no more empty grey panel stuck at the top of the screen after the main display changes. The frosted backing now hides whenever the island reloads.
+
 ## 0.3.28 (2026-12-22)
 
 - On a small Mac screen the island no longer covers menus or menu bar icons: it folds to its orb beside the notch, and hovering the orb opens the panel.
