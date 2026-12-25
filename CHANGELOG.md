@@ -2,6 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.32 (2026-12-25)
+
+- Windows: Move island in Settings > Position. Drag the island anywhere on its screen; it snaps to the edges and the middle (hold Alt to drag freely). Done or Enter keeps it, Esc puts it back. The panel opens toward the middle of the screen, so a card at the top opens downward. Works with Lock position on.
+
 ## 0.3.31 (2026-12-25)
 
 - Settings: two Glass sliders replace the Clear, Dark and Solid buttons. See-through sets how much of the desktop shows through the island. Blur frosts the desktop behind it (Windows 11, off by default). Presets: Clear, Dark, Solid and Frosted. Your old Glass choice carries over.
