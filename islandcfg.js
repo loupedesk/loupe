@@ -22,15 +22,19 @@ function effective(cfg, mac) {
   return out;
 }
 
-// The corner window's rect: 12 px in from the work area's bottom right (Mac: the display's bottom), moved by the
-// dragged offset (cx, cy). The offset is clamped so the window stays on the display; the clamped offset comes back.
-function cornerBox({ wa, bounds, w, h, cx = 0, cy = 0, mac = false }) {
-  const bottom = mac ? bounds : wa;
-  const x0 = wa.x + wa.width - w - 12, y0 = bottom.y + bottom.height - h - 12;
-  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  const ox = Math.round(clamp(x0 + (+cx || 0), bounds.x, bounds.x + bounds.width - w) - x0);
-  const oy = Math.round(clamp(y0 + (+cy || 0), bounds.y, bounds.y + bounds.height - h) - y0);
-  return { x: x0 + ox, y: y0 + oy, cx: ox, cy: oy };
+// The corner window's rect. Never dragged (cx or cy not a number): 12 px in from the work area's bottom right
+// (Mac: the display's bottom). Dragged: (cx, cy) from the display's own bottom right, so a dock or taskbar that
+// comes, goes or resizes never moves it. Clamped so the window stays on the display; the clamped offset comes back.
+const num = v => typeof v === 'number' && Number.isFinite(v);
+function cornerBox({ wa, bounds, w, h, cx, cy, mac = false }) {
+  if (!num(cx) || !num(cy)) {
+    const bottom = mac ? bounds : wa;
+    return { x: wa.x + wa.width - w - 12, y: bottom.y + bottom.height - h - 12, cx: null, cy: null };
+  }
+  const ox = Math.round(Math.max(w - bounds.width, Math.min(0, cx))), oy = Math.round(Math.max(h - bounds.height, Math.min(0, cy)));
+  return { x: bounds.x + bounds.width - w + ox, y: bounds.y + bounds.height - h + oy, cx: ox, cy: oy };
 }
+// the offset cornerBox takes for a window whose top left is at (x, y)
+const cornerOff = (bounds, w, h, x, y) => ({ cx: x - (bounds.x + bounds.width - w), cy: y - (bounds.y + bounds.height - h) });
 
-module.exports = { KEYS, clean, effective, cornerBox };
+module.exports = { KEYS, clean, effective, cornerBox, cornerOff };

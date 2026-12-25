@@ -421,10 +421,10 @@ window.loupe.onLeave(() => island.dispatchEvent(new MouseEvent('mouseleave'))); 
 more.addEventListener('click', () => sess.classList.toggle('showterm'));
 // Windows: press and drag the island to slide it along its edge (#10), or the corner anywhere. Under 5 px of travel
 // it stays a click. Lock position turns it off.
-let dragged = false, posLocked = false;
-window.loupe.onConfig(c => { posLocked = !!c.lockPos; });
+let dragged = false, canDrag = false; // main says: Windows, and Lock position off
+window.loupe.onConfig(c => { canDrag = !!c.canDrag; });
 if (!notch) island.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || posLocked || e.target.closest('button, input, textarea')) return;
+  if (e.button !== 0 || !canDrag || e.target.closest('button, input, textarea')) return;
   const corner = document.documentElement.classList.contains('corner');
   const x0 = e.screenX, y0 = e.screenY, id = e.pointerId;
   let moving = false;

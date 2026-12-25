@@ -131,10 +131,10 @@ function paint() {
   // island rows
   $$('.win-only').forEach(r => (r.hidden = S.mac));
   $$('.chips').forEach(c => $$('button', c).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v) === String(S.cfg[c.dataset.o]))));
-  const { dx, cx, cy } = S.cfg, moved = S.cfg.where === 'corner' ? cx || cy : dx;
-  $('#s-pos').textContent = S.cfg.where === 'corner' ? (moved ? 'Dragged from the corner' : 'In the corner')
+  const { dx, cx } = S.cfg, corner = S.cfg.where === 'corner', dragged = cx != null; // cx: null until the corner is dragged
+  $('#s-pos').textContent = corner ? (dragged ? 'Dragged from the corner' : 'In the corner')
     : dx ? `Dragged ${Math.abs(dx)} px sideways` : 'Centered';
-  $('#s-reset').disabled = !(dx || cx || cy);
+  $('#s-reset').disabled = !(dx || dragged);
   $('#s-ver').textContent = S.ready ? `${S.version}, ${S.ready} downloaded` : S.version;
   const upd = $('#s-upd'); upd.textContent = S.ready ? `Restart to update to ${S.ready}` : 'Check'; upd.disabled = !S.ready && !S.packaged;
   if (mode === 'settings') paintIsland();

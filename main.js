@@ -566,7 +566,7 @@ app.whenReady().then(() => {
     if (win.isDestroyed()) return '';
     if (inCorner()) {
       const D = targetDisplay(); // Mac: equal gap to the right and bottom edges, beside a centred Dock
-      const c = islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: MAC ? 0 : cfg.cx, cy: MAC ? 0 : cfg.cy, mac: MAC }); // cfg.cx/cy: where you dragged it
+      const c = islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: MAC ? null : cfg.cx, cy: MAC ? null : cfg.cy, mac: MAC }); // cfg.cx/cy: where you dragged it
       win.setBounds({ x: Math.round(c.x + avoid.cx + avoid.tx), y: Math.round(c.y + avoid.cy), width: W, height: H });
       return 'corner';
     }
@@ -608,7 +608,7 @@ app.whenReady().then(() => {
     const spot = place();
     // the orb alone: the corner's Dot look, the top's Dot look (not at the notch), or a Windows card over an app's controls
     const orb = spot === 'corner' ? L.lookCorner === 'dot' || avoid.orb || avoid.torb : spot === '' && !notchNow && L.lookTop === 'dot';
-    win.webContents.send('config', { ...cfg, ...L, spot, orb, menubar: MAC && !notchNow && spot === '', procsOk: !MAC });
+    win.webContents.send('config', { ...cfg, ...L, spot, orb, menubar: MAC && !notchNow && spot === '', procsOk: !MAC, canDrag: !MAC && !L.lockPos });
     toastSync();
   };
   const saveCfg = () => store.save(cfgPath, cfg);
@@ -667,6 +667,10 @@ app.whenReady().then(() => {
       const f = front(); // full screen: a window over the whole display that isn't the desktop or the taskbar
       const full = !!f && f.covers && !f.topmost && !/^(Progman|WorkerW|Shell_TrayWnd)$/.test(f.cls);
       if (full !== fsFront) { fsFront = full; sendCfg(); }
+      if (cfg.lockPos) { // locked: stays where you put it, no sliding off an app's controls
+        if (avoid.dx || avoid.cx || avoid.cy) { clearInterval(tween); tween = null; Object.assign(avoid, { dx: 0, cx: 0, cy: 0 }); place(); }
+        return orb(false);
+      }
       const spot = inCorner() ? 'corner' : (cfg.where || 'top') === 'top' ? 'top' : '';
       if (spot !== lastSpot) { lastSpot = spot; card = null; clearInterval(tween); tween = null; Object.assign(avoid, { dx: 0, cx: 0, cy: 0 }); orb(false); place(); }
       if (!spot || broken || busy || tween || hovering || !rect || win.getOpacity() === 0 || toastLeft != null) return; // a toast on screen has the say
@@ -699,8 +703,8 @@ app.whenReady().then(() => {
           card = { width: ir.width, height: ir.height };
           return orb(true); // the orb is smaller: the next look measures it
         }
-        const D = targetDisplay(), wa = D.workArea, own = islandcfg.cornerBox({ wa, bounds: D.bounds, w: W, h: H, cx: cfg.cx, cy: cfg.cy });
-        if (card && clear(await under({ x: wa.x + wa.width - 12 - card.width + own.cx, y: wa.y + wa.height - 12 - card.height + own.cy, ...card }, 12))) {
+        const D = targetDisplay(), own = islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: cfg.cx, cy: cfg.cy });
+        if (card && clear(await under({ x: own.x + W - card.width, y: own.y + H - card.height, ...card }, 12))) {
           orb(false); return slide({ cx: 0, cy: 0 });
         }
         if (clear(await under(ir, 12))) return;
@@ -918,12 +922,15 @@ app.whenReady().then(() => {
   ipcMain.on('drag', (_, { phase, dx, dy = 0 }) => {
     if (MAC || cfg.lockPos) return;
     const z = win.webContents.getZoomFactor(), corner = inCorner();
-    if (phase === 'start' || !dragFrom) { // where you drop it is yours
-      dragFrom = corner ? { cx: (cfg.cx || 0) + avoid.cx, cy: (cfg.cy || 0) + avoid.cy } : { dx: (cfg.dx || 0) + avoid.dx };
-      Object.assign(avoid, corner ? { cx: 0, cy: 0 } : { dx: 0 });
+    const D = targetDisplay();
+    if (phase === 'start' || !dragFrom) { // where you drop it is yours: start from where it sits now
+      if (corner) { const c = islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: cfg.cx, cy: cfg.cy });
+        dragFrom = islandcfg.cornerOff(D.bounds, W, H, c.x + avoid.cx + avoid.tx, c.y + avoid.cy); }
+      else dragFrom = { dx: (cfg.dx || 0) + avoid.dx };
+      Object.assign(avoid, corner ? { cx: 0, cy: 0, tx: 0 } : { dx: 0 });
     }
     if (corner) {
-      const D = targetDisplay(), c = islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: dragFrom.cx + dx * z, cy: dragFrom.cy + dy * z });
+      const c = islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: dragFrom.cx + dx * z, cy: dragFrom.cy + dy * z });
       cfg.cx = c.cx; cfg.cy = c.cy;
     } else cfg.dx = (dragFrom.dx || 0) + dx * z;
     place();
@@ -1073,7 +1080,7 @@ app.whenReady().then(() => {
       link: { state: L.state, line: linkLine(L.state), problem: L.problem },
       cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, procs: !!cfg.procs, sound: !!cfg.sound,
         goo: !!cfg.goo, hush: !!cfg.hush, where: whereNow(), glass: cfg.glass || 'dark', ...islandcfg.effective(cfg, MAC),
-        closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0), cx: Math.round(cfg.cx || 0), cy: Math.round(cfg.cy || 0), dictate: !!cfg.dictate,
+        closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0), cx: cfg.cx ?? null, cy: cfg.cy ?? null, dictate: !!cfg.dictate,
         dictKey: cfg.dictKey || 'rctrl', dictMode: cfg.dictMode || 'toggle' },
       dict: dict ? (st => ({ whisper: st.whisper && path.basename(st.whisper.model), keys: st.keys, game: st.game, pasteLastOk: st.pasteLastOk, lastError: st.lastError || null }))(dict.state()) : null,
       hushSt: hush ? (h => ({ phase: h.phase, keys: h.keys, lastError: h.lastError || null }))(hush.state()) : null };
@@ -1121,7 +1128,7 @@ app.whenReady().then(() => {
     else if (a === 'details') hookCheck();
     else if (a === 'whisper' && dict) await pickWhisper();
     else if (a === 'hushkeys') hushKeys();
-    else if (a === 'reset' && !MAC) { cfg.dx = cfg.cx = cfg.cy = 0; saveCfg(); place(); menu(); }
+    else if (a === 'reset' && !MAC) { cfg.dx = 0; delete cfg.cx; delete cfg.cy; saveCfg(); place(); menu(); }
     else if (a === 'updates') { if (ready) install(); else if (app.isPackaged) checkUpdates(true); }
     else if (a === 'quit') app.quit();
     else if (a === 'close') setupWin.close();
