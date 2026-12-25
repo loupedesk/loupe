@@ -2,6 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.31 (2026-12-25)
+
+- Settings: two Glass sliders replace the Clear, Dark and Solid buttons. See-through sets how much of the desktop shows through the island. Blur frosts the desktop behind it (Windows 11, off by default). Presets: Clear, Dark, Solid and Frosted. Your old Glass choice carries over.
+
 ## 0.3.30 (2026-12-24)
 
 - Windows: LOUPE no longer shows as a running app in docks such as JG Shell. It stays out of the taskbar and Alt+Tab too.
