@@ -131,9 +131,10 @@ function paint() {
   // island rows
   $$('.win-only').forEach(r => (r.hidden = S.mac));
   $$('.chips').forEach(c => $$('button', c).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v) === String(S.cfg[c.dataset.o]))));
-  const dx = S.cfg.dx;
-  $('#s-pos').textContent = dx ? `Dragged ${Math.abs(dx)} px sideways` : 'Centered';
-  $('#s-reset').disabled = !dx;
+  const { dx, cx, cy } = S.cfg, moved = S.cfg.where === 'corner' ? cx || cy : dx;
+  $('#s-pos').textContent = S.cfg.where === 'corner' ? (moved ? 'Dragged from the corner' : 'In the corner')
+    : dx ? `Dragged ${Math.abs(dx)} px sideways` : 'Centered';
+  $('#s-reset').disabled = !(dx || cx || cy);
   $('#s-ver').textContent = S.ready ? `${S.version}, ${S.ready} downloaded` : S.version;
   const upd = $('#s-upd'); upd.textContent = S.ready ? `Restart to update to ${S.ready}` : 'Check'; upd.disabled = !S.ready && !S.packaged;
   if (mode === 'settings') paintIsland();
@@ -150,6 +151,7 @@ const ZOOM = { small: .85, normal: 1, large: 1.2 };
 const PV = { st: 'work', notif: false, hov: '', timer: 0 };
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const C = (k, d) => { const v = S.cfg && S.cfg[k] !== undefined ? S.cfg[k] : S[k]; return v === undefined ? d : v; };
+const OFF_BY_DEFAULT = ['hideIdle', 'lockPos']; // island toggles that start off
 const isMac = () => (C('platform') ? C('platform') === 'darwin' : !!S.mac);
 const mini = d => `<div class="mi${d ? ' d' : ''}"><i class="o"></i><span class="p">LOUPE</span><span class="v">working</span></div>`;
 // 'above' (Windows) counts as a top-edge placement for looks and preview
@@ -196,7 +198,7 @@ function paintIsland() {
     const k = seg.dataset.ik, val = k === 'display' ? shown : String(C(k, DEF[k]));
     $$('button', seg).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === val)));
   });
-  $$('#isl-set .tg[data-ik]').forEach(t => t.setAttribute('aria-pressed', String(!!C(t.dataset.ik, t.dataset.ik !== 'hideIdle'))));
+  $$('#isl-set .tg[data-ik]').forEach(t => t.setAttribute('aria-pressed', String(!!C(t.dataset.ik, !OFF_BY_DEFAULT.includes(t.dataset.ik)))));
   // Look cards follow Where
   $('#i-looks').innerHTML = LOOKS[top ? 'top' : 'corner'].map(l => `<button class="lp" data-look="${l.id}" aria-pressed="${l.id === lookId()}"><div class="ms${top ? ' on-top' : ''}">${mini(l.d)}</div><b>${l.nm}</b><small>${l.p}</small></button>`).join('');
   const nc = String(C('needColor', COLORS[0][0])).toLowerCase();
@@ -210,7 +212,7 @@ function put(k, v) { (S.cfg || S)[k] = v; paintIsland(); api.setupSet(k, v).then
 $('#isl-set').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const seg = b.closest('.seg');
-  if (b.matches('.tg[data-ik]')) return put(b.dataset.ik, !C(b.dataset.ik, b.dataset.ik !== 'hideIdle'));
+  if (b.matches('.tg[data-ik]')) return put(b.dataset.ik, !C(b.dataset.ik, !OFF_BY_DEFAULT.includes(b.dataset.ik)));
   if (seg && seg.dataset.ik) return put(seg.dataset.ik, b.dataset.v);
   if (b.dataset.look) return put(isTop() ? 'lookTop' : 'lookCorner', b.dataset.look);
   if (b.dataset.c) return put('needColor', b.dataset.c);

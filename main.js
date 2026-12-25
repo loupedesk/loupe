@@ -565,9 +565,9 @@ app.whenReady().then(() => {
   const place = () => {
     if (win.isDestroyed()) return '';
     if (inCorner()) {
-      const D = targetDisplay(), wa = D.workArea;
-      const bottom = MAC ? D.bounds : wa; // Mac: equal gap to the right and bottom edges, beside a centred Dock
-      win.setBounds({ x: Math.round(wa.x + wa.width - W - 12 + avoid.cx + avoid.tx), y: Math.round(bottom.y + bottom.height - H - 12 + avoid.cy), width: W, height: H });
+      const D = targetDisplay(); // Mac: equal gap to the right and bottom edges, beside a centred Dock
+      const c = islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: MAC ? 0 : cfg.cx, cy: MAC ? 0 : cfg.cy, mac: MAC }); // cfg.cx/cy: where you dragged it
+      win.setBounds({ x: Math.round(c.x + avoid.cx + avoid.tx), y: Math.round(c.y + avoid.cy), width: W, height: H });
       return 'corner';
     }
     const p = targetDisplay().bounds;
@@ -699,8 +699,8 @@ app.whenReady().then(() => {
           card = { width: ir.width, height: ir.height };
           return orb(true); // the orb is smaller: the next look measures it
         }
-        const wa = targetDisplay().workArea;
-        if (card && clear(await under({ x: wa.x + wa.width - 12 - card.width, y: wa.y + wa.height - 12 - card.height, ...card }, 12))) {
+        const D = targetDisplay(), wa = D.workArea, own = islandcfg.cornerBox({ wa, bounds: D.bounds, w: W, h: H, cx: cfg.cx, cy: cfg.cy });
+        if (card && clear(await under({ x: wa.x + wa.width - 12 - card.width + own.cx, y: wa.y + wa.height - 12 - card.height + own.cy, ...card }, 12))) {
           orb(false); return slide({ cx: 0, cy: 0 });
         }
         if (clear(await under(ir, 12))) return;
@@ -912,13 +912,22 @@ app.whenReady().then(() => {
     return text ? launchClaude(text, 'addon-fix-prompt.txt', false) : { ok: false, why: 'bad-addon' };
   });
   ipcMain.handle('addon-fix-text', (e, a) => (fromSetup(e) ? addonFixText(a) : null));
-  // Windows: drag the island sideways along its edge (#10). dx is the cursor travel since the press.
-  let dragFrom = 0;
-  ipcMain.on('drag', (_, { phase, dx }) => {
-    if (MAC) return;
-    if (phase === 'start') { dragFrom = (cfg.dx || 0) + avoid.dx; avoid.dx = 0; } // where you drop it is yours
-    cfg.dx = dragFrom + dx * win.webContents.getZoomFactor(); place(); // dx is in CSS px
-    if (phase === 'end') saveCfg();
+  // Windows: drag the island sideways along its edge (#10), or the corner anywhere on its display. dx, dy: the
+  // cursor travel since the press, in CSS px. Lock position (cfg.lockPos) holds it where it is.
+  let dragFrom = null;
+  ipcMain.on('drag', (_, { phase, dx, dy = 0 }) => {
+    if (MAC || cfg.lockPos) return;
+    const z = win.webContents.getZoomFactor(), corner = inCorner();
+    if (phase === 'start' || !dragFrom) { // where you drop it is yours
+      dragFrom = corner ? { cx: (cfg.cx || 0) + avoid.cx, cy: (cfg.cy || 0) + avoid.cy } : { dx: (cfg.dx || 0) + avoid.dx };
+      Object.assign(avoid, corner ? { cx: 0, cy: 0 } : { dx: 0 });
+    }
+    if (corner) {
+      const D = targetDisplay(), c = islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: dragFrom.cx + dx * z, cy: dragFrom.cy + dy * z });
+      cfg.cx = c.cx; cfg.cy = c.cy;
+    } else cfg.dx = (dragFrom.dx || 0) + dx * z;
+    place();
+    if (phase === 'end') { dragFrom = null; saveCfg(); }
   });
   // Other on a question card: take the keyboard while typing, then give it back
   ipcMain.on('focus', (_, on) => { if (win.isDestroyed()) return; win.setFocusable(on); if (on) win.focus(); });
@@ -975,6 +984,7 @@ app.whenReady().then(() => {
   // the tray's right-click menu, built fresh each time. Everything else is in the flyout and the Settings window.
   const trayMenu = () => [
     { label: 'Settings…', click: () => openSetup('settings') },
+    ...(MAC ? [] : [{ label: 'Lock position', type: 'checkbox', checked: !!cfg.lockPos, click: () => applySetting('lockPos', !cfg.lockPos, { lockPos: !cfg.lockPos }) }]),
     ...hushRows(),
     ...(MAC && axTrusted === false ? [{ label: 'Allow Accessibility for the menu bar slide…', click: () => {
       shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
@@ -1063,7 +1073,7 @@ app.whenReady().then(() => {
       link: { state: L.state, line: linkLine(L.state), problem: L.problem },
       cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, procs: !!cfg.procs, sound: !!cfg.sound,
         goo: !!cfg.goo, hush: !!cfg.hush, where: whereNow(), glass: cfg.glass || 'dark', ...islandcfg.effective(cfg, MAC),
-        closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0), dictate: !!cfg.dictate,
+        closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0), cx: Math.round(cfg.cx || 0), cy: Math.round(cfg.cy || 0), dictate: !!cfg.dictate,
         dictKey: cfg.dictKey || 'rctrl', dictMode: cfg.dictMode || 'toggle' },
       dict: dict ? (st => ({ whisper: st.whisper && path.basename(st.whisper.model), keys: st.keys, game: st.game, pasteLastOk: st.pasteLastOk, lastError: st.lastError || null }))(dict.state()) : null,
       hushSt: hush ? (h => ({ phase: h.phase, keys: h.keys, lastError: h.lastError || null }))(hush.state()) : null };
@@ -1111,7 +1121,7 @@ app.whenReady().then(() => {
     else if (a === 'details') hookCheck();
     else if (a === 'whisper' && dict) await pickWhisper();
     else if (a === 'hushkeys') hushKeys();
-    else if (a === 'reset' && !MAC) { cfg.dx = 0; saveCfg(); place(); menu(); }
+    else if (a === 'reset' && !MAC) { cfg.dx = cfg.cx = cfg.cy = 0; saveCfg(); place(); menu(); }
     else if (a === 'updates') { if (ready) install(); else if (app.isPackaged) checkUpdates(true); }
     else if (a === 'quit') app.quit();
     else if (a === 'close') setupWin.close();
