@@ -25,7 +25,16 @@ test('effective: defaults per platform, saved values win, bad ones fall back', (
   assert.strictEqual(effective({}, false).lookCorner, 'card');
   assert.deepStrictEqual(effective({ size: 'large', needColor: 'nope', showStep: false, display: '3' }, false),
     { lookTop: 'pill', lookCorner: 'card', openOn: 'hover', size: 'large', showProj: true, showStep: false, showCount: true,
-      hideIdle: false, notifyAside: true, lockPos: false, needColor: '#5fc3d3', display: '3' });
+      hideIdle: false, notifyAside: true, lockPos: false, see: 18, blur: 0, needColor: '#5fc3d3', display: '3' });
+});
+
+test('Glass sliders: 0 to 100 whole numbers, the old Glass setting seeds See-through', () => {
+  assert.strictEqual(effective({ glass: 'clear' }, false).see, 42);
+  assert.strictEqual(effective({ glass: 'solid' }, false).see, 0);
+  assert.strictEqual(effective({ glass: 'solid', see: 60 }, false).see, 60);
+  assert.strictEqual(effective({ see: 101, blur: -1 }, false).see, 18);
+  assert.deepStrictEqual(ipc.setupPatch('blur', 70, { displays: [] }), { blur: 70 });
+  for (const v of [101, -1, 2.5, '50', null]) assert.strictEqual(ipc.setupPatch('see', v, { displays: [] }), null, `see=${v}`);
 });
 
 test('setupPatch takes the island keys, with the display list and on the Mac too', () => {

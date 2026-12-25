@@ -18,14 +18,13 @@
   .wrap:has(.island.empty:not(.dict)) { display: none; }
   .island { overflow: hidden; border-radius: 0 0 16px 16px; padding: 6px 14px; will-change: width, height; }
   /* the island's surface is a separate layer behind it, so it can go gooey: a see-through dark
-     glass (no desktop blur, which a transparent window can't do), lighter when idle, more solid
+     glass (desktop blur comes from a native backing window: the Blur slider), lighter when idle, more solid
      when open. The layer reaches 20px above the screen edge so the goo filter keeps the top square. */
-  .goo { position: absolute; inset: -20px 0 0 0; pointer-events: none; opacity: .58; transition: opacity .5s; }
-  .wrap:has(.idle) .goo { opacity: .34; }
-  .wrap:has(.open) .goo { opacity: .93; }
-  /* tray Glass (#10): dark keeps tab text under it from reading through, solid shows nothing */
-  .glass-dark .goo { opacity: .82; } .glass-dark .wrap:has(.idle) .goo { opacity: .6; } .glass-dark .wrap:has(.open) .goo { opacity: .95; }
-  .glass-solid .goo, .glass-solid .wrap:has(.idle) .goo, .glass-solid .wrap:has(.open) .goo { opacity: 1; }
+  .goo { position: absolute; inset: -20px 0 0 0; pointer-events: none; opacity: var(--op); transition: opacity .5s; }
+  /* Glass sliders: --op = 1 - See-through. Idle is lighter (op squared), open nearly solid; See-through 0 is solid everywhere */
+  :root { --op: .82; }
+  .wrap:has(.idle) .goo { opacity: calc(var(--op) * var(--op)); }
+  .wrap:has(.open) .goo { opacity: calc(1 - (1 - var(--op)) * .17); }
   /* blur + alpha threshold: shapes that touch melt together. Only while the drop moves: at rest it softens the straight sides */
   .goo-on.gooing .goo { filter: url(#goo); }
   .goo > div { position: absolute; background: rgb(16,17,20); }
@@ -49,8 +48,7 @@
   .corner .goo .main, .corner .wrap:has(.open) .goo .main { border-radius: 14px; }
   .corner .wrap:has(.open) .goo .main { border-radius: 18px; }
   .corner .goo .drop { display: none; }
-  .corner .wrap:has(.idle) .goo { opacity: .86; }
-  .corner.glass-solid .wrap:has(.idle) .goo { opacity: 1; }
+  .corner .wrap:has(.idle) .goo { opacity: calc(1 - (1 - var(--op)) * .33); }
   .corner .body { width: 372px; }
   .corner .sess { grid-template-columns: 1fr; }
   /* html.menubar (Mac top, no notch): collapsed, the pill is the menu bar's height, so it never reaches a window */
