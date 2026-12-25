@@ -1,7 +1,7 @@
 // Hush setup (hushsetup.js): clipboard classify, the two prompts, the terminal launch, the clipboard watcher
 const test = require('node:test');
 const assert = require('node:assert');
-const { classify, prompts, launchArgs, findClaude, watcher } = require('../hushsetup');
+const { classify, prompts, launchArgs, findClaude, desktopUrl, watcher } = require('../hushsetup');
 
 const ID = '1234567890123456789', SECRET = 'AbC_dEf-GhI0123456789jklMNOpqrst';
 
@@ -102,4 +102,13 @@ test('watcher: a failed save reports and keeps watching', async () => {
   clip = ID + '1'; await w.tick(); clip = SECRET + 'y'; await w.tick();
   assert.strictEqual(events.at(-1).step, 'saved');
   w.stop();
+});
+
+test('desktopUrl: a new Claude Desktop Code session with the prompt and folder, both encoded', () => {
+  const u = desktopUrl({ text: 'Mute "Discord" & go?\nnext', folder: "C:\\Users\\J O'B\\AppData\\Roaming\\LOUPE" });
+  assert.ok(u.startsWith('claude://code/new?q='));
+  const q = new URL(u).searchParams;
+  assert.equal(q.get('q'), 'Mute "Discord" & go?\nnext');
+  assert.equal(q.get('folder'), "C:\\Users\\J O'B\\AppData\\Roaming\\LOUPE");
+  assert.equal(desktopUrl({ text: 'x' }), 'claude://code/new?q=x');
 });

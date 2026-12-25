@@ -915,8 +915,13 @@ app.whenReady().then(() => {
     wc.loadURL('https://discord.com/developers/applications');
     w.on('closed', () => { if (!wc.isDestroyed()) wc.close(); hushWin = null; if (guideWatch) hushWatch.stop(); });
   }
-  // write the prompt to a file in the settings folder and open a terminal that runs claude on it
+  // open Claude Desktop on the prompt, else write it to a file in the settings folder and open a terminal that runs claude on it
   const launchClaude = async (text, file, chrome) => {
+    // Claude Desktop installed: start the session there, not in a terminal
+    if (app.getApplicationNameForProtocol('claude://')) {
+      try { await shell.openExternal(hs.desktopUrl({ text, folder: app.getPath('userData') })); return { ok: true, via: 'desktop' }; }
+      catch (err) { crash('claude desktop link', err); } // fall through to the terminal
+    }
     const claudePath = hs.findClaude();
     if (!claudePath) return { ok: false, why: 'no-claude' };
     const dir = app.getPath('userData'), promptFile = path.join(dir, file);
