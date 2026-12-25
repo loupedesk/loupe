@@ -450,17 +450,17 @@ if (!notch) island.addEventListener('pointerdown', e => {
   if (e.button !== 0 || !canDrag || e.target.closest('button, input, textarea')) return;
   const corner = document.documentElement.classList.contains('corner');
   const x0 = e.screenX, y0 = e.screenY, id = e.pointerId;
-  let moving = false;
+  let going = false; // this press has turned into a drag
   const at = ev => ({ dx: ev.screenX - x0, dy: corner || moving ? ev.screenY - y0 : 0, alt: ev.altKey });
   const move = ev => {
     const d = at(ev);
-    if (!moving && Math.hypot(d.dx, d.dy) < 5) return;
-    if (!moving) { moving = true; island.setPointerCapture(id); window.loupe.drag({ phase: 'start', dx: 0, dy: 0 }); }
+    if (!going && Math.hypot(d.dx, d.dy) < 5) return;
+    if (!going) { going = true; island.setPointerCapture(id); window.loupe.drag({ phase: 'start', dx: 0, dy: 0 }); }
     window.loupe.drag({ phase: 'move', ...d });
   };
   const up = ev => {
     island.removeEventListener('pointermove', move); island.removeEventListener('pointerup', up); island.removeEventListener('pointercancel', up);
-    if (moving) { dragged = true; window.loupe.drag({ phase: 'end', ...at(ev) }); setTimeout(() => { dragged = false; }, 0); }
+    if (going) { dragged = true; window.loupe.drag({ phase: 'end', ...at(ev) }); setTimeout(() => { dragged = false; }, 0); }
   };
   island.addEventListener('pointermove', move); island.addEventListener('pointerup', up); island.addEventListener('pointercancel', up);
 });

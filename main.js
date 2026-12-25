@@ -715,7 +715,9 @@ app.whenReady().then(() => {
       const f = front(); // full screen: a window over the whole display that isn't the desktop or the taskbar
       const full = !!f && f.covers && !f.topmost && !/^(Progman|WorkerW|Shell_TrayWnd)$/.test(f.cls);
       if (full !== fsFront) { fsFront = full; sendCfg(); }
-      if (cfg.lockPos) { // locked: stays where you put it, no sliding off an app's controls
+      // locked, moving, or a card hanging from its left or top edge (where you put it): it stays, no sliding off
+      // an app's controls. The steps (avoid.js) only go up and left, so they suit only a card facing up and left.
+      if (cfg.lockPos || moving || (freeNow() && (cfg.aleft || cfg.adown))) {
         if (avoid.dx || avoid.cx || avoid.cy) { clearInterval(tween); tween = null; Object.assign(avoid, { dx: 0, cx: 0, cy: 0 }); place(); }
         return orb(false);
       }
@@ -786,10 +788,10 @@ app.whenReady().then(() => {
       const b = win.getBounds(), z = win.webContents.getZoomFactor(), r = islandBox;
       const right = r ? b.x + (r.x + r.w) * z : b.x + b.width; // the island's right edge, DIP
       if (first && !avoid.torb) { avoid.torb = true; sendCfg(); }
-      slide({ tx: t.x - 12 - right + avoid.tx });
+      slide({ tx: Math.min(0, t.x - 12 - right + avoid.tx) }); // only ever left, out of a toast's way
     };
     toastSync = () => {
-      const on = !toastOff && inCorner() && islandcfg.effective(cfg, MAC).notifyAside;
+      const on = !toastOff && inCorner() && !moving && !(freeNow() && (cfg.aleft || cfg.adown)) && islandcfg.effective(cfg, MAC).notifyAside;
       if (on && !toastT) toastT = setInterval(toastTick, 700);
       else if (!on && toastT) { clearInterval(toastT); toastT = null; }
       if (!on && (toastLeft != null || avoid.torb)) release();
@@ -973,12 +975,14 @@ app.whenReady().then(() => {
   ipcMain.on('drag', (_, { phase, dx, dy = 0, alt = false }) => {
     if (MAC || (cfg.lockPos && !moving)) return;
     const z = win.webContents.getZoomFactor(), corner = inCorner();
-    const D = targetDisplay(), S = islSize();
-    if (phase === 'start' || !dragFrom) { // where you drop it is yours: start from where it sits now
+    const S = islSize();
+    if (phase === 'start' || !dragFrom) dragFrom = { D: targetDisplay() }; // one display for the whole drag
+    const D = dragFrom.D;
+    if (phase === 'start' || dragFrom.cx === undefined && dragFrom.dx === undefined) { // where you drop it is yours: start from where it sits now
       if (corner) {
         if (!freeNow()) { const c = homeBox(D); Object.assign(cfg, islandcfg.cornerOff(D.bounds, W, H, c.x, c.y), { aleft: false, adown: false }); }
-        dragFrom = { cx: cfg.cx + avoid.cx + avoid.tx, cy: cfg.cy + avoid.cy };
-      } else dragFrom = { dx: (cfg.dx || 0) + avoid.dx };
+        Object.assign(dragFrom, { cx: cfg.cx + avoid.cx + avoid.tx, cy: cfg.cy + avoid.cy });
+      } else dragFrom.dx = (cfg.dx || 0) + avoid.dx;
       Object.assign(avoid, corner ? { cx: 0, cy: 0, tx: 0 } : { dx: 0 });
     }
     if (corner) {
@@ -1007,8 +1011,9 @@ app.whenReady().then(() => {
       if (how === 'cancel') for (const [k, v] of Object.entries(moving)) { if (v === undefined) delete cfg[k]; else cfg[k] = v; }
       moving = null;
     } else return;
-    win.setIgnoreMouseEvents(!moving, { forward: true });
+    win.setIgnoreMouseEvents(!moving && !hovering, { forward: true });
     if (!moving) saveCfg();
+    toastSync();
     sendCfg(); sendSetup(); menu();
   };
   ipcMain.on('move', (e, how) => { if (e.sender === win.webContents && (how === 'done' || how === 'reset')) moveMode(how); });
