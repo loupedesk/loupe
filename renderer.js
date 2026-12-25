@@ -337,6 +337,10 @@ window.loupe.onConfig(c => {
   document.body.classList.toggle('goo-on', c.goo);
   document.documentElement.classList.toggle('dock', c.spot === 'dock');
   document.documentElement.classList.toggle('corner', c.spot === 'corner');
+  document.documentElement.classList.toggle('aleft', !!c.aleft); document.documentElement.classList.toggle('adown', !!c.adown);
+  const wasMoving = moving; moving = !!c.moving; document.documentElement.classList.toggle('moving', moving);
+  if (moving && !wasMoving) setOpen(false);
+  requestAnimationFrame(placeMv);
   document.documentElement.classList.toggle('menubar', !!c.menubar); // Mac top, no notch: fits the menu bar
   document.documentElement.classList.toggle('orb', !!c.orb); // the orb alone until a session needs you: the Mac corner, or a Windows corner card over an app's controls
   const R = document.documentElement.classList;
@@ -351,6 +355,7 @@ window.loupe.onConfig(c => {
 });
 
 function setOpen(open) {
+  if (open && moving) return; // Move island: it stays closed while you drag it
   if (island.classList.contains('open') === open && !fading) return;
   if (!open) muteEl.parentElement.classList.remove('show'); // slider starts hidden next time
   if (!open) { pview = false; pask = null; review = false; } // opens on the thread list next time
@@ -380,9 +385,10 @@ function resize(open) {
     [{ width: a.width + 'px', height: a.height + 'px' }, { width: b.width + 'px', height: b.height + 'px' }],
     { duration: open ? 520 : 440, easing: EASE });
   const corner = document.documentElement.classList.contains('corner'); // the corner card has no drop
+  const rises = corner && !document.documentElement.classList.contains('adown'); // a card at the top opens downward
   if (document.body.classList.contains('goo-on') && !corner) drip(open, a.height, b.height);
   (open ? island.querySelector('.body') : island.querySelector('.mini')).animate(
-    [{ opacity: 0, transform: `translateY(${corner ? 4 : -4}px) scale(.98)` }, { opacity: 1, transform: 'none' }],
+    [{ opacity: 0, transform: `translateY(${rises ? 4 : -4}px) scale(.98)` }, { opacity: 1, transform: 'none' }],
     { duration: open ? 420 : 320, delay: open ? 110 : 140, easing: EASE, fill: 'backwards' });
 }
 
@@ -444,20 +450,32 @@ if (!notch) island.addEventListener('pointerdown', e => {
   if (e.button !== 0 || !canDrag || e.target.closest('button, input, textarea')) return;
   const corner = document.documentElement.classList.contains('corner');
   const x0 = e.screenX, y0 = e.screenY, id = e.pointerId;
-  let moving = false;
-  const at = ev => ({ dx: ev.screenX - x0, dy: corner ? ev.screenY - y0 : 0 });
+  let going = false; // this press has turned into a drag
+  const at = ev => ({ dx: ev.screenX - x0, dy: corner || moving ? ev.screenY - y0 : 0, alt: ev.altKey });
   const move = ev => {
     const d = at(ev);
-    if (!moving && Math.hypot(d.dx, d.dy) < 5) return;
-    if (!moving) { moving = true; island.setPointerCapture(id); window.loupe.drag({ phase: 'start', dx: 0, dy: 0 }); }
+    if (!going && Math.hypot(d.dx, d.dy) < 5) return;
+    if (!going) { going = true; island.setPointerCapture(id); window.loupe.drag({ phase: 'start', dx: 0, dy: 0 }); }
     window.loupe.drag({ phase: 'move', ...d });
   };
   const up = ev => {
     island.removeEventListener('pointermove', move); island.removeEventListener('pointerup', up); island.removeEventListener('pointercancel', up);
-    if (moving) { dragged = true; window.loupe.drag({ phase: 'end', ...at(ev) }); setTimeout(() => { dragged = false; }, 0); }
+    if (going) { dragged = true; window.loupe.drag({ phase: 'end', ...at(ev) }); setTimeout(() => { dragged = false; }, 0); }
   };
   island.addEventListener('pointermove', move); island.addEventListener('pointerup', up); island.addEventListener('pointercancel', up);
 });
+// Move island: Reset and Done sit beside the island, on the side it opens toward
+let moving = false;
+const mvEl = $('mv');
+function placeMv() {
+  if (!moving) return;
+  const r = island.getBoundingClientRect(), m = mvEl.getBoundingClientRect(), down = document.documentElement.classList.contains('adown') || !document.documentElement.classList.contains('corner');
+  const x = Math.max(4, Math.min(innerWidth - m.width - 4, r.left + r.width / 2 - m.width / 2));
+  mvEl.style.left = x + 'px'; mvEl.style.top = (down ? r.bottom + 10 : r.top - m.height - 10) + 'px';
+}
+new ResizeObserver(placeMv).observe(island);
+$('mv-done').addEventListener('click', () => window.loupe.move('done'));
+$('mv-reset').addEventListener('click', () => window.loupe.move('reset'));
 // a click on the open panel (a session row included, which also jumps to it) folds it away. It stays shut until
 // the cursor leaves and comes back, since mouseenter only fires again then. A card waiting for an answer keeps it open.
 island.addEventListener('click', e => {

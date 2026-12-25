@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('loupe', {
   setConfig: patch => ipcRenderer.send('config', patch),
   glass: rect => ipcRenderer.send('glass', rect),
   blurRect: rect => ipcRenderer.send('blur-rect', rect),
+  move: how => ipcRenderer.send('move', how), // Move island: 'done' or 'reset' from its Done and Reset buttons
   islandRect: rect => ipcRenderer.send('island-rect', rect), // Windows: where the closed island is, so main keeps it off app controls
   onProcs: cb => ipcRenderer.on('procs', (_, p) => cb(p)), // Processes: { leftovers, sessions } or null when off
   procs: () => ipcRenderer.send('procs'), // the panel opened: refresh soon

@@ -29,7 +29,7 @@ const SETTINGS = path.join(os.homedir(), '.claude', 'settings.json');
 // Claude's own window is in front: Claude owns every prompt. New ones go straight to the thread, and ones LOUPE holds
 // go back to it the moment Claude comes to front, so a question never waits on both sides (#14).
 let claudeFront = false;
-let win, tray, setupWin = null, flyWin = null; // setupWin: the first-run and settings window; flyWin: the tray flyout. Both on demand
+let win, tray, setupWin = null, flyWin = null, moving = null; // moving: Move island is on (the spot to go back to on Esc) // setupWin: the first-run and settings window; flyWin: the tray flyout. Both on demand
 
 // LOUPE_USERDATA (dev, scripts/run-app.js): a scratch profile, so a test copy never shares the real one's lock or settings
 if (process.env.LOUPE_USERDATA) app.setPath('userData', process.env.LOUPE_USERDATA);
@@ -502,7 +502,7 @@ app.whenReady().then(() => {
   let hovering = false; // the cursor is on the island: it never slides out from under it (avoid, below)
   ipcMain.on('hover', (_, on) => {
     hovering = on;
-    win.setIgnoreMouseEvents(!on, { forward: true });
+    win.setIgnoreMouseEvents(!on && !moving, { forward: true }); // Move island: the whole window takes the mouse
     clearInterval(hoverPoll); hoverPoll = null;
     if (on && !process.env.LOUPE_NOPOLL) hoverPoll = setInterval(() => { // LOUPE_NOPOLL: dev snaps with a synthetic hover
       const p = screen.getCursorScreenPoint(), b = win.getBounds();
@@ -553,6 +553,7 @@ app.whenReady().then(() => {
   tray = new Tray(trayImg);
   tray.setToolTip('LOUPE');
   let islandBox = null; // Windows: the closed island's rect, from the renderer (island-rect below); null while open
+  let islandLast = null; // the last closed island's rect, kept while it is open: its size for where you put it
   // the corner card sits where the tray menu opens: it steps aside while the menu shows, as for the flyout
   popups.init({ tray, lockDown, onShow: on => {
     if (inCorner()) win.setOpacity(on || (flyWin && !flyWin.isDestroyed() && flyWin.isVisible()) ? 0 : 1);
@@ -598,11 +599,16 @@ app.whenReady().then(() => {
   let toastSync = () => {}; // Windows: starts or stops the toast poll (below), after every config change
   const inCorner = () => MAC ? !notchNow && (cfg.where !== 'top' || fullScreen || menuBarHidden())
     : cfg.where === 'corner' || ((cfg.where || 'top') === 'top' && fsFront);
+  // Windows: dragged (cfg.cx/cy), the corner card goes anywhere on its display (islandcfg.freeBox)
+  const freeNow = () => !MAC && typeof cfg.cx === 'number' && typeof cfg.cy === 'number';
+  const islSize = () => { const z = win.webContents.getZoomFactor(), r = islandLast; return r ? { iw: r.w * z, ih: r.h * z } : { iw: 220, ih: 40 }; };
+  const homeBox = D => freeNow()
+    ? islandcfg.freeBox({ bounds: D.bounds, w: W, h: H, cx: cfg.cx, cy: cfg.cy, ...islSize(), left: !!cfg.aleft, down: !!cfg.adown })
+    : islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: null, cy: null, mac: MAC }); // Mac: equal gap to the right and bottom edges, beside a centred Dock
   const place = () => {
     if (win.isDestroyed()) return '';
     if (inCorner()) {
-      const D = targetDisplay(); // Mac: equal gap to the right and bottom edges, beside a centred Dock
-      const c = islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: MAC ? null : cfg.cx, cy: MAC ? null : cfg.cy, mac: MAC }); // cfg.cx/cy: where you dragged it
+      const c = homeBox(targetDisplay());
       win.setBounds({ x: Math.round(c.x + avoid.cx + avoid.tx), y: Math.round(c.y + avoid.cy), width: W, height: H });
       return 'corner';
     }
@@ -644,7 +650,9 @@ app.whenReady().then(() => {
     const spot = place();
     // the orb alone: the corner's Dot look, the top's Dot look (not at the notch), or a Windows card over an app's controls
     const orb = spot === 'corner' ? L.lookCorner === 'dot' || avoid.orb || avoid.torb : spot === '' && !notchNow && L.lookTop === 'dot';
-    win.webContents.send('config', { ...cfg, ...L, spot, orb, menubar: MAC && !notchNow && spot === '', procsOk: !MAC, canDrag: !MAC && !L.lockPos });
+    const free = spot === 'corner' && freeNow();
+    win.webContents.send('config', { ...cfg, ...L, spot, orb, menubar: MAC && !notchNow && spot === '', procsOk: !MAC,
+      canDrag: !MAC && (!L.lockPos || !!moving), moving: !!moving, aleft: free && !!cfg.aleft, adown: free && !!cfg.adown });
     toastSync();
   };
   const saveCfg = () => store.save(cfgPath, cfg);
@@ -663,7 +671,11 @@ app.whenReady().then(() => {
     const box = steady(); // the closed island's rect once it holds still: never one caught mid-morph
     let toastLeft = null; // a toast's left edge (DIP) while it shows over the corner
     let worker = null, wid = 0, busy = false, broken = false, tween = null, lastKey = '', lastAt = 0, lastSpot = '', card = null;
-    ipcMain.on('island-rect', (e, r) => { if (e.sender === win.webContents) box.set(islandBox = r, Date.now()); });
+    ipcMain.on('island-rect', (e, r) => {
+      if (e.sender !== win.webContents) return;
+      box.set(islandBox = r, Date.now());
+      if (r) islandLast = r;
+    });
     // one request at a time; a worker silent for 3 s is dropped (a hung app) and a fresh one starts next time
     const probe = req => new Promise(res => {
       if (!worker) {
@@ -703,7 +715,9 @@ app.whenReady().then(() => {
       const f = front(); // full screen: a window over the whole display that isn't the desktop or the taskbar
       const full = !!f && f.covers && !f.topmost && !/^(Progman|WorkerW|Shell_TrayWnd)$/.test(f.cls);
       if (full !== fsFront) { fsFront = full; sendCfg(); }
-      if (cfg.lockPos) { // locked: stays where you put it, no sliding off an app's controls
+      // locked, moving, or a card hanging from its left or top edge (where you put it): it stays, no sliding off
+      // an app's controls. The steps (avoid.js) only go up and left, so they suit only a card facing up and left.
+      if (cfg.lockPos || moving || (freeNow() && (cfg.aleft || cfg.adown))) {
         if (avoid.dx || avoid.cx || avoid.cy) { clearInterval(tween); tween = null; Object.assign(avoid, { dx: 0, cx: 0, cy: 0 }); place(); }
         return orb(false);
       }
@@ -739,8 +753,8 @@ app.whenReady().then(() => {
           card = { width: ir.width, height: ir.height };
           return orb(true); // the orb is smaller: the next look measures it
         }
-        const D = targetDisplay(), own = islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: cfg.cx, cy: cfg.cy });
-        if (card && clear(await under({ x: own.x + W - card.width, y: own.y + H - card.height, ...card }, 12))) {
+        const own = homeBox(targetDisplay());
+        if (card && clear(await under({ x: cfg.aleft && freeNow() ? own.x : own.x + W - card.width, y: cfg.adown && freeNow() ? own.y : own.y + H - card.height, ...card }, 12))) {
           orb(false); return slide({ cx: 0, cy: 0 });
         }
         if (clear(await under(ir, 12))) return;
@@ -774,10 +788,10 @@ app.whenReady().then(() => {
       const b = win.getBounds(), z = win.webContents.getZoomFactor(), r = islandBox;
       const right = r ? b.x + (r.x + r.w) * z : b.x + b.width; // the island's right edge, DIP
       if (first && !avoid.torb) { avoid.torb = true; sendCfg(); }
-      slide({ tx: t.x - 12 - right + avoid.tx });
+      slide({ tx: Math.min(0, t.x - 12 - right + avoid.tx) }); // only ever left, out of a toast's way
     };
     toastSync = () => {
-      const on = !toastOff && inCorner() && islandcfg.effective(cfg, MAC).notifyAside;
+      const on = !toastOff && inCorner() && !moving && !(freeNow() && (cfg.aleft || cfg.adown)) && islandcfg.effective(cfg, MAC).notifyAside;
       if (on && !toastT) toastT = setInterval(toastTick, 700);
       else if (!on && toastT) { clearInterval(toastT); toastT = null; }
       if (!on && (toastLeft != null || avoid.torb)) release();
@@ -954,24 +968,56 @@ app.whenReady().then(() => {
   ipcMain.handle('addon-fix-text', (e, a) => (fromSetup(e) ? addonFixText(a) : null));
   // Windows: drag the island sideways along its edge (#10), or the corner anywhere on its display. dx, dy: the
   // cursor travel since the press, in CSS px. Lock position (cfg.lockPos) holds it where it is.
+  // The corner card keeps the side it hangs from while you drag, then turns to face the display's middle (anchorAt).
+  // Edges and the middle snap (snapFree); Alt drags free. Move island (Settings) drags even while locked.
   let dragFrom = null;
-  ipcMain.on('drag', (_, { phase, dx, dy = 0 }) => {
-    if (MAC || cfg.lockPos) return;
+  const setAnchor = a => Object.assign(cfg, { cx: a.cx, cy: a.cy, aleft: a.left, adown: a.down });
+  ipcMain.on('drag', (_, { phase, dx, dy = 0, alt = false }) => {
+    if (MAC || (cfg.lockPos && !moving)) return;
     const z = win.webContents.getZoomFactor(), corner = inCorner();
-    const D = targetDisplay();
-    if (phase === 'start' || !dragFrom) { // where you drop it is yours: start from where it sits now
-      if (corner) { const c = islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: cfg.cx, cy: cfg.cy });
-        dragFrom = islandcfg.cornerOff(D.bounds, W, H, c.x + avoid.cx + avoid.tx, c.y + avoid.cy); }
-      else dragFrom = { dx: (cfg.dx || 0) + avoid.dx };
+    const S = islSize();
+    if (phase === 'start' || !dragFrom) dragFrom = { D: targetDisplay() }; // one display for the whole drag
+    const D = dragFrom.D;
+    if (phase === 'start' || dragFrom.cx === undefined && dragFrom.dx === undefined) { // where you drop it is yours: start from where it sits now
+      if (corner) {
+        if (!freeNow()) { const c = homeBox(D); Object.assign(cfg, islandcfg.cornerOff(D.bounds, W, H, c.x, c.y), { aleft: false, adown: false }); }
+        Object.assign(dragFrom, { cx: cfg.cx + avoid.cx + avoid.tx, cy: cfg.cy + avoid.cy });
+      } else dragFrom.dx = (cfg.dx || 0) + avoid.dx;
       Object.assign(avoid, corner ? { cx: 0, cy: 0, tx: 0 } : { dx: 0 });
     }
     if (corner) {
-      const c = islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: dragFrom.cx + dx * z, cy: dragFrom.cy + dy * z });
+      const side = { left: !!cfg.aleft, down: !!cfg.adown };
+      let p = { cx: dragFrom.cx + dx * z, cy: dragFrom.cy + dy * z };
+      if (!alt) p = islandcfg.snapFree({ bounds: D.bounds, wa: D.workArea, ...p, ...S, ...side });
+      const c = islandcfg.freeBox({ bounds: D.bounds, w: W, h: H, ...p, ...S, ...side });
       cfg.cx = c.cx; cfg.cy = c.cy;
+      if (phase === 'end') setAnchor(islandcfg.anchorAt({ bounds: D.bounds, ...islandcfg.islandAt({ bounds: D.bounds, cx: cfg.cx, cy: cfg.cy, ...S, ...side }), ...S }));
     } else cfg.dx = (dragFrom.dx || 0) + dx * z;
-    place();
-    if (phase === 'end') { dragFrom = null; saveCfg(); }
+    if (phase === 'end') { dragFrom = null; saveCfg(); sendCfg(); } else place();
   });
+  // Move island (Settings > Position): the island takes the mouse and shows Reset and Done until Done, Esc
+  // (cancel: back where it was), the Settings window closing or a reload. From the top it becomes the dragged card.
+  const moveMode = how => {
+    if (MAC || win.isDestroyed()) return;
+    if (how === 'start') {
+      if (!moving) moving = { where: cfg.where, cx: cfg.cx, cy: cfg.cy, aleft: cfg.aleft, adown: cfg.adown };
+      if (!inCorner()) {
+        const D = targetDisplay(), S = islSize(), b = win.getBounds(), z = win.webContents.getZoomFactor(), r = islandBox;
+        const l = r ? b.x + r.x * z : D.bounds.x + (D.bounds.width - S.iw) / 2, t = r ? b.y + r.y * z : D.workArea.y + 8;
+        cfg.where = 'corner'; setAnchor(islandcfg.anchorAt({ bounds: D.bounds, l, t, ...S }));
+      }
+    } else if (how === 'reset') { cfg.where = 'corner'; delete cfg.cx; delete cfg.cy; delete cfg.aleft; delete cfg.adown; }
+    else if (moving) {
+      if (how === 'cancel') for (const [k, v] of Object.entries(moving)) { if (v === undefined) delete cfg[k]; else cfg[k] = v; }
+      moving = null;
+    } else return;
+    win.setIgnoreMouseEvents(!moving && !hovering, { forward: true });
+    if (!moving) saveCfg();
+    toastSync();
+    sendCfg(); sendSetup(); menu();
+  };
+  ipcMain.on('move', (e, how) => { if (e.sender === win.webContents && (how === 'done' || how === 'reset')) moveMode(how); });
+  win.webContents.on('did-start-loading', () => { if (moving) moveMode('done'); });
   // Other on a question card: take the keyboard while typing, then give it back
   ipcMain.on('focus', (_, on) => { if (win.isDestroyed()) return; win.setFocusable(on); if (on) win.focus(); });
   win.webContents.on('did-finish-load', sendCfg);
@@ -1116,7 +1162,7 @@ app.whenReady().then(() => {
       link: { state: L.state, line: linkLine(L.state), problem: L.problem },
       cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, procs: !!cfg.procs, sound: !!cfg.sound,
         goo: !!cfg.goo, hush: !!cfg.hush, where: whereNow(), ...islandcfg.effective(cfg, MAC), acrylic: ACRYLIC,
-        closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0), cx: cfg.cx ?? null, cy: cfg.cy ?? null, dictate: !!cfg.dictate,
+        closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0), cx: cfg.cx ?? null, cy: cfg.cy ?? null, moving: !!moving, dictate: !!cfg.dictate,
         dictKey: cfg.dictKey || 'rctrl', dictMode: cfg.dictMode || 'toggle' },
       dict: dict ? (st => ({ whisper: st.whisper && path.basename(st.whisper.model), keys: st.keys, game: st.game, pasteLastOk: st.pasteLastOk, lastError: st.lastError || null }))(dict.state()) : null,
       hushSt: hush ? (h => ({ phase: h.phase, keys: h.keys, lastError: h.lastError || null }))(hush.state()) : null };
@@ -1133,7 +1179,7 @@ app.whenReady().then(() => {
     setupWin.loadFile(path.join(__dirname, 'settings.html'), { query: { mode } });
     setupWin.once('ready-to-show', () => { setupWin.show(); if (MAC) app.focus({ steal: true }); }); // the island never takes focus; this window does when opened
     setupWin.on('focus', sendSetup); // a drag of the island saves cfg.dx without menu()
-    setupWin.on('closed', () => { setupWin = null; });
+    setupWin.on('closed', () => { setupWin = null; moveMode('done'); });
     if (process.env.LOUPE_SNAP) setupWin.webContents.on('console-message', e => console.log('settings:', e.message));
   }
   const fromSetup = e => setupWin && !setupWin.isDestroyed() && e.sender === setupWin.webContents;
@@ -1164,7 +1210,8 @@ app.whenReady().then(() => {
     else if (a === 'details') hookCheck();
     else if (a === 'whisper' && dict) await pickWhisper();
     else if (a === 'hushkeys') hushKeys();
-    else if (a === 'reset' && !MAC) { cfg.dx = 0; delete cfg.cx; delete cfg.cy; saveCfg(); place(); menu(); }
+    else if (a === 'reset' && !MAC) { cfg.dx = 0; delete cfg.cx; delete cfg.cy; delete cfg.aleft; delete cfg.adown; saveCfg(); sendCfg(); menu(); }
+    else if (/^move(-done|-cancel)?$/.test(a)) moveMode(a === 'move' ? 'start' : a.slice(5));
     else if (a === 'updates') { if (ready) install(); else if (app.isPackaged) checkUpdates(true); }
     else if (a === 'quit') app.quit();
     else if (a === 'close') setupWin.close();

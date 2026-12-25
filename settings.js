@@ -132,7 +132,9 @@ function paint() {
   $$('.win-only').forEach(r => (r.hidden = S.mac));
   $$('.chips').forEach(c => $$('button', c).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v) === String(S.cfg[c.dataset.o]))));
   const { dx, cx } = S.cfg, corner = S.cfg.where === 'corner', dragged = cx != null; // cx: null until the corner is dragged
-  $('#s-pos').textContent = corner ? (dragged ? 'Dragged from the corner' : 'In the corner')
+  const mv = $('#s-move'); mv.textContent = S.cfg.moving ? 'Done' : 'Move island'; mv.dataset.a = S.cfg.moving ? 'move-done' : 'move';
+  mv.classList.toggle('p', !!S.cfg.moving);
+  $('#s-pos').textContent = S.cfg.moving ? 'Drag the island, then Done. Esc puts it back.' : corner ? (dragged ? 'Where you put it' : 'In the corner')
     : dx ? `Dragged ${Math.abs(dx)} px sideways` : 'Centered';
   $('#s-reset').disabled = !(dx || dragged);
   $('#s-ver').textContent = S.ready ? `${S.version}, ${S.ready} downloaded` : S.version;
@@ -248,6 +250,12 @@ document.addEventListener('click', e => {
   if (c) { const o = c.parentElement.dataset.o; return void api.setupSet(o, o === 'closeDelay' ? Number(c.dataset.v) : c.dataset.v).then(set); }
   const a = e.target.closest('[data-a]');
   if (a && !a.disabled) api.setupDo(a.dataset.a).then(set);
+});
+// Move island: this window has the keyboard while you drag, so Esc and Enter end it here
+addEventListener('keydown', e => {
+  if (!S || !S.cfg.moving) return;
+  if (e.key === 'Escape') { e.preventDefault(); api.setupDo('move-cancel').then(set); }
+  else if (e.key === 'Enter') { e.preventDefault(); api.setupDo('move-done').then(set); }
 });
 const setStep = s => { step = s; paint(); };
 // the step order: the Mac has no Where step
