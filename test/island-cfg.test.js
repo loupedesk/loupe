@@ -25,7 +25,7 @@ test('effective: defaults per platform, saved values win, bad ones fall back', (
   assert.strictEqual(effective({}, false).lookCorner, 'card');
   assert.deepStrictEqual(effective({ size: 'large', needColor: 'nope', showStep: false, display: '3' }, false),
     { lookTop: 'pill', lookCorner: 'card', openOn: 'hover', size: 'large', showProj: true, showStep: false, showCount: true,
-      hideIdle: false, notifyAside: true, needColor: '#5fc3d3', display: '3' });
+      hideIdle: false, notifyAside: true, lockPos: false, needColor: '#5fc3d3', display: '3' });
 });
 
 test('setupPatch takes the island keys, with the display list and on the Mac too', () => {
@@ -35,4 +35,25 @@ test('setupPatch takes the island keys, with the display list and on the Mac too
   assert.deepStrictEqual(ipc.setupPatch('display', '1', o), { display: '1' });
   for (const [k, v] of [['display', '5'], ['lookCorner', 'pill'], ['hideIdle', 1], ['needColor', '#fff'], ['size', 'huge']])
     assert.strictEqual(ipc.setupPatch(k, v, o), null, `${k}=${v}`);
+});
+
+test('cornerBox: corner by default, a dragged spot held from the display edge and clamped, lockPos off by default', () => {
+  const { cornerBox, cornerOff } = require('../islandcfg');
+  const bounds = { x: 0, y: 0, width: 2560, height: 1440 }, wa = { x: 0, y: 36, width: 2560, height: 1327 }, w = 760, h = 460;
+  // never dragged: 12 px in from the work area, above the dock strip
+  assert.deepStrictEqual(cornerBox({ wa, bounds, w, h }), { x: 1788, y: 891, cx: null, cy: null });
+  assert.deepStrictEqual(cornerBox({ wa, bounds, w, h, cx: 'x', cy: 1 }), { x: 1788, y: 891, cx: null, cy: null });
+  // dragged: from the display's bottom right, so a dock strip that changes does not move it
+  const tall = { ...wa, height: 1404 };
+  assert.deepStrictEqual(cornerBox({ wa, bounds, w, h, cx: -100, cy: -60 }), { x: 1700, y: 920, cx: -100, cy: -60 });
+  assert.deepStrictEqual(cornerBox({ wa: tall, bounds, w, h, cx: -100, cy: -60 }), cornerBox({ wa, bounds, w, h, cx: -100, cy: -60 }));
+  assert.deepStrictEqual(cornerBox({ wa, bounds, w, h, cx: 0, cy: 0 }), { x: 1800, y: 980, cx: 0, cy: 0 }); // 0 is a real spot
+  // clamped to the display both ways
+  assert.deepStrictEqual(cornerBox({ wa, bounds, w, h, cx: 500, cy: 500 }), { x: 1800, y: 980, cx: 0, cy: 0 });
+  assert.deepStrictEqual(cornerBox({ wa, bounds, w, h, cx: -9999, cy: -9999 }), { x: 0, y: 0, cx: -1800, cy: -980 });
+  // a drag starts from where the window sits now: no jump
+  const o = cornerOff(bounds, w, h, 1788, 891);
+  assert.deepStrictEqual(cornerBox({ wa, bounds, w, h, ...o }), { x: 1788, y: 891, cx: -12, cy: -89 });
+  assert.strictEqual(effective({}, false).lockPos, false);
+  assert.strictEqual(clean('lockPos', 'yes'), undefined);
 });

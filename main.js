@@ -363,7 +363,8 @@ app.whenReady().then(() => {
     frame: false, transparent: true, resizable: false, movable: false,
     alwaysOnTop: true, skipTaskbar: true, focusable: false, hasShadow: false,
     // Mac: a panel floats over full-screen apps; larger-than-screen lets a frameless window sit over the menu bar at y=0
-    ...(MAC ? { type: 'panel', enableLargerThanScreen: true } : {}),
+    // Windows: 'toolbar' sets WS_EX_TOOLWINDOW, so docks and Alt+Tab skip it (skipTaskbar only hides the taskbar tab)
+    ...(MAC ? { type: 'panel', enableLargerThanScreen: true } : { type: 'toolbar' }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true,
       autoplayPolicy: 'no-user-gesture-required', // cues play unclicked
@@ -564,9 +565,9 @@ app.whenReady().then(() => {
   const place = () => {
     if (win.isDestroyed()) return '';
     if (inCorner()) {
-      const D = targetDisplay(), wa = D.workArea;
-      const bottom = MAC ? D.bounds : wa; // Mac: equal gap to the right and bottom edges, beside a centred Dock
-      win.setBounds({ x: Math.round(wa.x + wa.width - W - 12 + avoid.cx + avoid.tx), y: Math.round(bottom.y + bottom.height - H - 12 + avoid.cy), width: W, height: H });
+      const D = targetDisplay(); // Mac: equal gap to the right and bottom edges, beside a centred Dock
+      const c = islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: MAC ? null : cfg.cx, cy: MAC ? null : cfg.cy, mac: MAC }); // cfg.cx/cy: where you dragged it
+      win.setBounds({ x: Math.round(c.x + avoid.cx + avoid.tx), y: Math.round(c.y + avoid.cy), width: W, height: H });
       return 'corner';
     }
     const p = targetDisplay().bounds;
@@ -607,7 +608,7 @@ app.whenReady().then(() => {
     const spot = place();
     // the orb alone: the corner's Dot look, the top's Dot look (not at the notch), or a Windows card over an app's controls
     const orb = spot === 'corner' ? L.lookCorner === 'dot' || avoid.orb || avoid.torb : spot === '' && !notchNow && L.lookTop === 'dot';
-    win.webContents.send('config', { ...cfg, ...L, spot, orb, menubar: MAC && !notchNow && spot === '', procsOk: !MAC });
+    win.webContents.send('config', { ...cfg, ...L, spot, orb, menubar: MAC && !notchNow && spot === '', procsOk: !MAC, canDrag: !MAC && !L.lockPos });
     toastSync();
   };
   const saveCfg = () => store.save(cfgPath, cfg);
@@ -666,6 +667,10 @@ app.whenReady().then(() => {
       const f = front(); // full screen: a window over the whole display that isn't the desktop or the taskbar
       const full = !!f && f.covers && !f.topmost && !/^(Progman|WorkerW|Shell_TrayWnd)$/.test(f.cls);
       if (full !== fsFront) { fsFront = full; sendCfg(); }
+      if (cfg.lockPos) { // locked: stays where you put it, no sliding off an app's controls
+        if (avoid.dx || avoid.cx || avoid.cy) { clearInterval(tween); tween = null; Object.assign(avoid, { dx: 0, cx: 0, cy: 0 }); place(); }
+        return orb(false);
+      }
       const spot = inCorner() ? 'corner' : (cfg.where || 'top') === 'top' ? 'top' : '';
       if (spot !== lastSpot) { lastSpot = spot; card = null; clearInterval(tween); tween = null; Object.assign(avoid, { dx: 0, cx: 0, cy: 0 }); orb(false); place(); }
       if (!spot || broken || busy || tween || hovering || !rect || win.getOpacity() === 0 || toastLeft != null) return; // a toast on screen has the say
@@ -698,8 +703,8 @@ app.whenReady().then(() => {
           card = { width: ir.width, height: ir.height };
           return orb(true); // the orb is smaller: the next look measures it
         }
-        const wa = targetDisplay().workArea;
-        if (card && clear(await under({ x: wa.x + wa.width - 12 - card.width, y: wa.y + wa.height - 12 - card.height, ...card }, 12))) {
+        const D = targetDisplay(), own = islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: cfg.cx, cy: cfg.cy });
+        if (card && clear(await under({ x: own.x + W - card.width, y: own.y + H - card.height, ...card }, 12))) {
           orb(false); return slide({ cx: 0, cy: 0 });
         }
         if (clear(await under(ir, 12))) return;
@@ -911,13 +916,25 @@ app.whenReady().then(() => {
     return text ? launchClaude(text, 'addon-fix-prompt.txt', false) : { ok: false, why: 'bad-addon' };
   });
   ipcMain.handle('addon-fix-text', (e, a) => (fromSetup(e) ? addonFixText(a) : null));
-  // Windows: drag the island sideways along its edge (#10). dx is the cursor travel since the press.
-  let dragFrom = 0;
-  ipcMain.on('drag', (_, { phase, dx }) => {
-    if (MAC) return;
-    if (phase === 'start') { dragFrom = (cfg.dx || 0) + avoid.dx; avoid.dx = 0; } // where you drop it is yours
-    cfg.dx = dragFrom + dx * win.webContents.getZoomFactor(); place(); // dx is in CSS px
-    if (phase === 'end') saveCfg();
+  // Windows: drag the island sideways along its edge (#10), or the corner anywhere on its display. dx, dy: the
+  // cursor travel since the press, in CSS px. Lock position (cfg.lockPos) holds it where it is.
+  let dragFrom = null;
+  ipcMain.on('drag', (_, { phase, dx, dy = 0 }) => {
+    if (MAC || cfg.lockPos) return;
+    const z = win.webContents.getZoomFactor(), corner = inCorner();
+    const D = targetDisplay();
+    if (phase === 'start' || !dragFrom) { // where you drop it is yours: start from where it sits now
+      if (corner) { const c = islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: cfg.cx, cy: cfg.cy });
+        dragFrom = islandcfg.cornerOff(D.bounds, W, H, c.x + avoid.cx + avoid.tx, c.y + avoid.cy); }
+      else dragFrom = { dx: (cfg.dx || 0) + avoid.dx };
+      Object.assign(avoid, corner ? { cx: 0, cy: 0, tx: 0 } : { dx: 0 });
+    }
+    if (corner) {
+      const c = islandcfg.cornerBox({ wa: D.workArea, bounds: D.bounds, w: W, h: H, cx: dragFrom.cx + dx * z, cy: dragFrom.cy + dy * z });
+      cfg.cx = c.cx; cfg.cy = c.cy;
+    } else cfg.dx = (dragFrom.dx || 0) + dx * z;
+    place();
+    if (phase === 'end') { dragFrom = null; saveCfg(); }
   });
   // Other on a question card: take the keyboard while typing, then give it back
   ipcMain.on('focus', (_, on) => { if (win.isDestroyed()) return; win.setFocusable(on); if (on) win.focus(); });
@@ -974,6 +991,7 @@ app.whenReady().then(() => {
   // the tray's right-click menu, built fresh each time. Everything else is in the flyout and the Settings window.
   const trayMenu = () => [
     { label: 'Settings…', click: () => openSetup('settings') },
+    ...(MAC ? [] : [{ label: 'Lock position', type: 'checkbox', checked: !!cfg.lockPos, click: () => applySetting('lockPos', !cfg.lockPos, { lockPos: !cfg.lockPos }) }]),
     ...hushRows(),
     ...(MAC && axTrusted === false ? [{ label: 'Allow Accessibility for the menu bar slide…', click: () => {
       shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
@@ -1062,7 +1080,7 @@ app.whenReady().then(() => {
       link: { state: L.state, line: linkLine(L.state), problem: L.problem },
       cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, procs: !!cfg.procs, sound: !!cfg.sound,
         goo: !!cfg.goo, hush: !!cfg.hush, where: whereNow(), glass: cfg.glass || 'dark', ...islandcfg.effective(cfg, MAC),
-        closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0), dictate: !!cfg.dictate,
+        closeDelay: cfg.closeDelay, dx: Math.round(cfg.dx || 0), cx: cfg.cx ?? null, cy: cfg.cy ?? null, dictate: !!cfg.dictate,
         dictKey: cfg.dictKey || 'rctrl', dictMode: cfg.dictMode || 'toggle' },
       dict: dict ? (st => ({ whisper: st.whisper && path.basename(st.whisper.model), keys: st.keys, game: st.game, pasteLastOk: st.pasteLastOk, lastError: st.lastError || null }))(dict.state()) : null,
       hushSt: hush ? (h => ({ phase: h.phase, keys: h.keys, lastError: h.lastError || null }))(hush.state()) : null };
@@ -1110,7 +1128,7 @@ app.whenReady().then(() => {
     else if (a === 'details') hookCheck();
     else if (a === 'whisper' && dict) await pickWhisper();
     else if (a === 'hushkeys') hushKeys();
-    else if (a === 'reset' && !MAC) { cfg.dx = 0; saveCfg(); place(); menu(); }
+    else if (a === 'reset' && !MAC) { cfg.dx = 0; delete cfg.cx; delete cfg.cy; saveCfg(); place(); menu(); }
     else if (a === 'updates') { if (ready) install(); else if (app.isPackaged) checkUpdates(true); }
     else if (a === 'quit') app.quit();
     else if (a === 'close') setupWin.close();
@@ -1148,6 +1166,7 @@ app.whenReady().then(() => {
     if (flyWin && !flyWin.isDestroyed()) return showFly();
     flyWin = new BrowserWindow({ width: FLY_W, height: 300, show: false, frame: false, transparent: true, resizable: false, movable: false,
       minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, title: 'LOUPE',
+      ...(MAC ? {} : { type: 'toolbar' }), // tool window: not listed in docks
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
     lockDown(flyWin);
     flyWin.loadFile(path.join(__dirname, 'flyout.html'));
