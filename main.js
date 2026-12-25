@@ -363,7 +363,8 @@ app.whenReady().then(() => {
     frame: false, transparent: true, resizable: false, movable: false,
     alwaysOnTop: true, skipTaskbar: true, focusable: false, hasShadow: false,
     // Mac: a panel floats over full-screen apps; larger-than-screen lets a frameless window sit over the menu bar at y=0
-    ...(MAC ? { type: 'panel', enableLargerThanScreen: true } : {}),
+    // Windows: 'toolbar' sets WS_EX_TOOLWINDOW, so docks and Alt+Tab skip it (skipTaskbar only hides the taskbar tab)
+    ...(MAC ? { type: 'panel', enableLargerThanScreen: true } : { type: 'toolbar' }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true,
       autoplayPolicy: 'no-user-gesture-required', // cues play unclicked
@@ -1148,6 +1149,7 @@ app.whenReady().then(() => {
     if (flyWin && !flyWin.isDestroyed()) return showFly();
     flyWin = new BrowserWindow({ width: FLY_W, height: 300, show: false, frame: false, transparent: true, resizable: false, movable: false,
       minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, title: 'LOUPE',
+      ...(MAC ? {} : { type: 'toolbar' }), // tool window: not listed in docks
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
     lockDown(flyWin);
     flyWin.loadFile(path.join(__dirname, 'flyout.html'));
