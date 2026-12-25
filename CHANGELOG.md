@@ -2,6 +2,11 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.30 (2026-12-24)
+
+- Windows: LOUPE no longer shows as a running app in docks such as JG Shell. It stays out of the taskbar and Alt+Tab too.
+- Windows: drag the bottom-right orb anywhere on its screen and it stays there, even when a dock appears or changes size. Lock position (tray menu, or Settings > Placement) keeps it from moving. Reset in Settings puts it back in the corner.
+
 ## 0.3.29 (2026-12-22)
 
 - Mac: no more empty grey panel stuck at the top of the screen after the main display changes. The frosted backing now hides whenever the island reloads.
