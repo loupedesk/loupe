@@ -38,7 +38,32 @@ function cornerBox({ wa, bounds, w, h, cx, cy, mac = false }) {
   const ox = Math.round(Math.max(w - bounds.width, Math.min(0, cx))), oy = Math.round(Math.max(h - bounds.height, Math.min(0, cy)));
   return { x: bounds.x + bounds.width - w + ox, y: bounds.y + bounds.height - h + oy, cx: ox, cy: oy };
 }
+// Windows, where you put it (cfg.cx/cy set): the island (iw x ih) can reach the whole display. left, down
+// (cfg.aleft/adown): the window hangs from the island's left or top edge instead of its right or bottom, so the
+// panel opens toward the middle. cx, cy: that anchored edge's offset from the display's right and bottom edges.
+function freeBox({ bounds, w, h, cx, cy, iw, ih, left = false, down = false }) {
+  const R = bounds.x + bounds.width, B = bounds.y + bounds.height;
+  const ox = Math.round(left ? Math.max(-bounds.width, Math.min(-iw, cx)) : Math.max(iw - bounds.width, Math.min(0, cx)));
+  const oy = Math.round(down ? Math.max(-bounds.height, Math.min(-ih, cy)) : Math.max(ih - bounds.height, Math.min(0, cy)));
+  return { x: left ? R + ox : R + ox - w, y: down ? B + oy : B + oy - h, cx: ox, cy: oy };
+}
+// the island's top left (l, t) on screen for freeBox's cx, cy and sides
+const islandAt = ({ bounds, cx, cy, iw, ih, left, down }) =>
+  ({ l: bounds.x + bounds.width + cx - (left ? 0 : iw), t: bounds.y + bounds.height + cy - (down ? 0 : ih) });
+// an island with its top left at (l, t): the sides that face the display's middle, and cx, cy for those sides
+function anchorAt({ bounds, l, t, iw, ih }) {
+  const left = l + iw / 2 < bounds.x + bounds.width / 2, down = t + ih / 2 < bounds.y + bounds.height / 2;
+  return { left, down, cx: Math.round((left ? l : l + iw) - bounds.x - bounds.width), cy: Math.round((down ? t : t + ih) - bounds.y - bounds.height) };
+}
+// Move island: the island's edges snap to 8 px inside the work area, and its middle to the display's, within 12 px
+function snapFree({ bounds, wa, cx, cy, iw, ih, left, down, g = 8, near = 12 }) {
+  const { l, t } = islandAt({ bounds, cx, cy, iw, ih, left, down });
+  const fit = (v, to) => { for (const x of to) if (Math.abs(v - x) <= near) return x; return v; };
+  const nl = fit(l, [wa.x + g, wa.x + wa.width - g - iw, Math.round(bounds.x + (bounds.width - iw) / 2)]);
+  const nt = fit(t, [wa.y + g, wa.y + wa.height - g - ih]);
+  return { cx: cx + nl - l, cy: cy + nt - t };
+}
 // the offset cornerBox takes for a window whose top left is at (x, y)
 const cornerOff = (bounds, w, h, x, y) => ({ cx: x - (bounds.x + bounds.width - w), cy: y - (bounds.y + bounds.height - h) });
 
-module.exports = { KEYS, clean, effective, cornerBox, cornerOff };
+module.exports = { KEYS, clean, effective, cornerBox, cornerOff, freeBox, islandAt, anchorAt, snapFree };
