@@ -142,7 +142,7 @@ function render(list) {
 }
 
 // --- audio cues, synthesized (picked in cues.html): N4 needs you, D1 done, E1 error
-let sound = true;
+let sound = true, quiet = false; // quiet: ZLEEP has the screens off (main.js), so no cues
 const actx = new AudioContext(), master = actx.createGain(); // master = volume slider
 master.connect(actx.destination);
 function note(f, at, len, type, peak) {
@@ -185,14 +185,14 @@ const CUE = {
   stop: () => { felt(784, 0); felt(523, .07); },
   cancel: () => felt(392, 0, .08),
 };
-const ding = k => { if (sound) { actx.resume(); CUE[k](); } };
+const ding = k => { if (sound && !quiet) { actx.resume(); CUE[k](); } };
 
 let trimSoon = 0;
 const seen = new Map(); // session id -> last state; a session's first sighting stays silent
 function cues(list) {
   for (const s of list) {
     const was = seen.get(s.id);
-    if (sound && was && was !== s.state && CUE[s.state] && !(claudeFront && s.state === 'need')) CUE[s.state]();
+    if (sound && !quiet && was && was !== s.state && CUE[s.state] && !(claudeFront && s.state === 'need')) CUE[s.state]();
     seen.set(s.id, s.state);
   }
 }
@@ -330,7 +330,7 @@ addEventListener('resize', sendBlur);
 const EASE = 'cubic-bezier(.32,.72,0,1)'; // fast start, long soft settle
 let morph = null, fading = null, closeDelay = 300, closing = null;
 window.loupe.onConfig(c => {
-  closeDelay = c.closeDelay; sound = c.sound;
+  closeDelay = c.closeDelay; sound = c.sound; quiet = !!c.quiet;
   procsCfg = { ok: !!c.procsOk, on: !!c.procs, asked: !!c.procsAsked };
   if (!procsCfg.on) { procs = null; pview = false; }
   renderProcs();

@@ -643,6 +643,15 @@ app.whenReady().then(() => {
     const ok = cfg.where === 'above' ? screen.getAllDisplays().some(d => inside(d.bounds)) : inside(targetDisplay().bounds);
     if (!ok) displays();
   }, 5000);
+  // Windows: no cue sounds while ZLEEP has the screens off (zleep.js). Looked at once a second, only while Sounds is on.
+  let quiet = false;
+  if (!MAC) {
+    const zleep = require('./zleep'), marker = zleep.markerPath();
+    setInterval(() => {
+      const q = !!cfg.sound && zleep.active(marker);
+      if (q !== quiet) { quiet = q; sendCfg(); }
+    }, 1000);
+  }
   const sendCfg = () => {
     if (win.isDestroyed()) return;
     const L = islandcfg.effective(cfg, MAC);
@@ -651,7 +660,7 @@ app.whenReady().then(() => {
     // the orb alone: the corner's Dot look, the top's Dot look (not at the notch), or a Windows card over an app's controls
     const orb = spot === 'corner' ? L.lookCorner === 'dot' || avoid.orb || avoid.torb : spot === '' && !notchNow && L.lookTop === 'dot';
     const free = spot === 'corner' && freeNow();
-    win.webContents.send('config', { ...cfg, ...L, spot, orb, menubar: MAC && !notchNow && spot === '', procsOk: !MAC,
+    win.webContents.send('config', { ...cfg, ...L, quiet, spot, orb, menubar: MAC && !notchNow && spot === '', procsOk: !MAC,
       canDrag: !MAC && (!L.lockPos || !!moving), moving: !!moving, aleft: free && !!cfg.aleft, adown: free && !!cfg.adown });
     toastSync();
   };
