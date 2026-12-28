@@ -87,6 +87,10 @@ function launchArgs({ platform = process.platform, claudePath, promptFile, chrom
     : { cmd: 'cmd.exe', args: ['/c', 'start', '', ...shell] };
 }
 
+// Claude Desktop link: a new Code session with the prompt in its composer and the folder set (Desktop asks before
+// it takes the folder; q is cut at about 14,000 characters). support.claude.com/en/articles/14729294
+const desktopUrl = ({ text, folder }) => `claude://code/new?q=${encodeURIComponent(text)}${folder ? `&folder=${encodeURIComponent(folder)}` : ''}`;
+
 // Clipboard watcher. read() gives the clipboard text, save(id, secret) resolves '' or an error line, emit(event) tells the UI.
 // Text on the clipboard at start is ignored, and a repeat of the same text is not seen (polling cannot tell). The id and the
 // secret may come in either order; the secret lives only in this closure and is dropped on stop.
@@ -122,4 +126,4 @@ function watcher({ read, save, emit, onSaved = () => {}, clear = () => {}, ms = 
   return { start, stop, active: () => !!timer, tick };
 }
 
-module.exports = { classify, prompts, tail, findClaude, launchArgs, watcher };
+module.exports = { classify, prompts, tail, findClaude, launchArgs, desktopUrl, watcher };

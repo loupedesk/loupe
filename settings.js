@@ -62,7 +62,7 @@ async function startHush(mode) {
   HS.note = ''; HS.err = '';
   let r = await call('hushSetup', mode);
   if (mode === 'claude' && !(r && r.ok)) { HS.note = 'Claude is not installed here, so here is the guide.'; mode = 'guide'; r = await call('hushSetup', 'guide'); }
-  if (r && r.ok) { Object.assign(HS, { active: true, claude: mode === 'claude', done: 0, running: false }); }
+  if (r && r.ok) { Object.assign(HS, { active: true, claude: mode === 'claude', done: 0, running: false }); if (r.via === 'desktop') HS.note = 'Claude opened with the steps. Press Enter there to start.'; }
   paint();
 }
 async function fixAction(addon, what) {
