@@ -46,7 +46,7 @@
       "store.js",
       "ipc.js",
       "islandcfg.js",
-      "toast.js",
+      "toast.js","zleep.js",
       "preload.js",
       "renderer.js",
       "sessions.js",
