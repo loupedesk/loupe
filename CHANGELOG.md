@@ -2,6 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.33 (2026-12-27)
+
+- Windows: dictation no longer sits on Transcribing while the computer is busy. Whisper now runs ahead of other work, so a short clip takes a few seconds even with the CPU at full load.
+
 ## 0.3.32 (2026-12-25)
 
 - Windows: Move island in Settings > Position. Drag the island anywhere on its screen; it snaps to the edges and the middle (hold Alt to drag freely). Done or Enter keeps it, Esc puts it back. The panel opens toward the middle of the screen, so a card at the top opens downward. Works with Lock position on.
