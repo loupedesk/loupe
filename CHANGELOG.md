@@ -2,6 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.34 (2026-12-28)
+
+- Windows: no cue sounds while ZLEEP has the screens blacked out. The island still shows as usual, and sounds come back when the screens wake.
+
 ## 0.3.33 (2026-12-27)
 
 - Windows: dictation no longer sits on Transcribing while the computer is busy. Whisper now runs ahead of other work, so a short clip takes a few seconds even with the CPU at full load.
