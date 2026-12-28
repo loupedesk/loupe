@@ -153,6 +153,9 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log: logOut }) {
     clearTimeout(idleT);
     idleT = setTimeout(() => { if (phase !== 'idle') return idle(); if (srv) { log('whisper-server: unloaded after 10 min idle'); stopServer(); } }, IDLE);
   };
+  // Windows: whisper's threads stall behind a busy CPU (a test run, a Defender scan): a 3 s clip took 14 to 22 s at
+  // normal priority, 3.3 s above normal (measured 2026-12-27). It only works while you wait on a clip.
+  const boost = child => { if (process.platform !== 'win32' || !child || !child.pid) return; try { os.setPriority(child.pid, os.constants.priority.PRIORITY_ABOVE_NORMAL); } catch (_) {} };
   function startServer(w) {
     const exe = path.join(path.dirname(w.cli), 'whisper-server.exe');
     if (!fs.existsSync(exe)) return;
@@ -162,6 +165,7 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log: logOut }) {
       probe.close(() => {
         if (srv || !gameTimer) return; // started meanwhile, or dictation went off
         const child = spawn(exe, ['-m', w.model, '-t', String(Math.min(8, os.cpus().length)), '--host', '127.0.0.1', '--port', String(port)], { windowsHide: true, stdio: 'ignore' });
+        boost(child);
         const s = srv = { key: w.cli + '|' + w.model, child, url: `http://127.0.0.1:${port}/inference`, ready: false, t0: Date.now() };
         child.on('exit', () => { if (srv === s) srv = null; });
         child.on('error', e => { fail('whisper-server: ' + e.message); if (srv === s) srv = null; });
@@ -197,7 +201,7 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log: logOut }) {
     } catch (e) { fail('whisper-server: ' + e.message); }
     return new Promise((resolve, reject) => {
       const args = ['-m', w.model, '-f', wav, '-t', String(Math.min(8, os.cpus().length)), '-nt', '-np', '-ac', String(ac), ...(hint ? ['--prompt', hint] : [])];
-      execFile(w.cli, args, { windowsHide: true, timeout: 60e3, maxBuffer: 4 << 20 }, (err, out) => err ? reject(err) : resolve(String(out)));
+      boost(execFile(w.cli, args, { windowsHide: true, timeout: 60e3, maxBuffer: 4 << 20 }, (err, out) => err ? reject(err) : resolve(String(out))));
     });
   };
 
