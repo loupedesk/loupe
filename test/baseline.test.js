@@ -356,3 +356,10 @@ test('WEB-8: no shell strings or eval in shipped code; processes start from argu
   }
   assert.ok(!/Invoke-Expression|\biex\b/i.test(src('reap/reap.ps1')));
 });
+
+test('dictation: whisper-server and the whisper-cli fallback run above normal priority on Windows', () => {
+  const d = src('dictate.js');
+  assert.match(d, /PRIORITY_ABOVE_NORMAL/);
+  assert.match(d, /boost\(child\);\r?\n\s+const s = srv = /); // the server, right after spawn
+  assert.match(d, /boost\(execFile\(w\.cli, /); // the CLI fallback
+});
