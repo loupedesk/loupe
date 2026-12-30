@@ -147,12 +147,22 @@
   /* header line beside the small orb: project and step in mono, icon buttons on the right */
   .who { display: flex; align-items: center; gap: 8px; padding: 0 30px 4px 28px; min-height: 26px;
          font: 11px var(--mono); color: var(--dim); white-space: nowrap; }
-  .who b { color: var(--fg); font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+  .who b { flex: none; max-width: 140px; color: var(--fg); font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
   .who .st { overflow: hidden; text-overflow: ellipsis; }
-  .who .t { color: var(--accent); display: flex; align-items: center; gap: 6px; }
+  .who .t { color: var(--accent); display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+  .who .t svg { flex: none; }
   .who .sp { flex: 1; }
   .code { font: 12px/1.6 var(--mono); background: rgba(0,0,0,.25); border-radius: 8px; padding: 8px 10px; margin: 0 6px;
-          white-space: pre-wrap; word-break: break-all; max-height: 120px; overflow: hidden; }
+          white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(190px, calc(100vh - 250px)); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3a3a40 transparent; }
+  /* the whole request, then what Always would change. Both fit the window at Size Large (400 px) in the narrower corner card, where the buttons take two rows */
+  .code.rules { max-height: 98px; }
+  .code .k { font-size: 11px; color: var(--faint); }
+  .code .v + .k { margin-top: 6px; }
+  .box { position: relative; }
+  .box + .box { margin-top: 4px; }
+  .below { position: absolute; right: 18px; bottom: 6px; visibility: hidden; pointer-events: none; font: 11px var(--mono); color: var(--fg);
+           background: var(--line); border-radius: 999px; padding: 2px 8px; }
+  .below.on { visibility: visible; }
   .q { font-size: 13.5px; font-weight: 500; line-height: 1.35; padding: 2px 6px 6px; text-wrap: balance; }
   /* soft pills, right aligned; the filled accent one is the default action */
   .btns { display: flex; gap: 6px; justify-content: flex-end; padding: 6px 4px 0; }
@@ -187,7 +197,7 @@
   .opt.sel .l, .opt.sel .k { color: var(--accent); }
   .link { color: var(--faint); width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; background: none; border: 0; cursor: default; flex: none; }
   .link:hover { color: var(--fg); background: rgba(255,255,255,.06); }
-  .wait { color: var(--faint); }
+  .wait { flex: none; color: var(--faint); }
 
   /* sound: speaker at the open panel's top right; click shows the volume slider beside it */
   .island { position: relative; }

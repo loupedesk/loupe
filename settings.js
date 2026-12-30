@@ -11,7 +11,7 @@ const I = {
   auto: '<path d="M8 1.5v6"/><path d="M4.6 3.8a5.5 5.5 0 1 0 6.8 0"/>',
   hush: '<rect x="6" y="1.5" width="4" height="8" rx="2"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M2 2l12 12"/>',
 };
-const BAD = ['none', 'broken', 'node'];
+const BAD = ['none', 'broken', 'node', 'pipe'];
 let S = null, mode = new URLSearchParams(location.search).get('mode') === 'first' ? 'first' : 'settings', step = 1;
 
 // the tray's checkboxes as cards; Processes is Windows only, the login item only in the installed app
@@ -93,7 +93,7 @@ function paint() {
   $('#cap').textContent = `${F.filter(f => on(f.k)).length} of ${F.length} on`;
 
   // the Claude link: session names are in the line, so text only
-  const bad = BAD.includes(S.link.state), fix = { none: 'Link Claude', broken: 'Repair link', node: 'Get Node.js' }[S.link.state];
+  const bad = BAD.includes(S.link.state), fix = { none: 'Link Claude', broken: 'Repair link', node: 'Get Node.js', pipe: 'Try again' }[S.link.state];
   const line = S.link.line + (bad && S.link.problem ? ` · ${S.link.problem}` : '');
   $('#island').classList.toggle('need', bad); $('#island-t').textContent = bad ? S.link.line : 'Ready';
   $('#link-dot').className = `dot ${bad ? 'need' : 'ok'}`; $('#link-t').textContent = line;
