@@ -2,6 +2,16 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.35 (2026-12-30)
+
+Safer approvals. Update if you answer prompts on LOUPE.
+
+- A permission card stays until you answer it. A newer prompt waits behind it, and a card that just appeared ignores clicks for half a second, so a double-click can't approve the next one.
+- The card shows the whole request: file edits, plans and every detail a tool was given. It scrolls, with "More below" until you reach the end.
+- Always shows the exact rules it adds and where they apply before you can click it.
+- Another program can no longer show a card that answers a different prompt.
+- If LOUPE can't open its connection to Claude, the island says so, with Try again.
+
 ## 0.3.34 (2026-12-28)
 
 - Windows: no cue sounds while ZLEEP has the screens blacked out. The island still shows as usual, and sounds come back when the screens wake.
