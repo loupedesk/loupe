@@ -60,17 +60,48 @@ function plan(old, i) {
 // widths in characters: a panel row (11px mono, 26 fit the column in Cascadia Mono; wider Mac fonts fall back to the CSS ellipsis), the pill (12px mono, 220px), a Mac notch ear (110px)
 const ROW = 26, PILL = 30, EAR = 16;
 
+// everything the tool was given, as [name, text] rows for the permission card, so nothing is approved unseen
+const show = v => (typeof v === 'string' && v ? v : JSON.stringify(v, null, 2)); // an empty string shows as "": in an edit it deletes
+function fields(ev) {
+  const i = ev.tool_input || {};
+  return [
+    ...(/^mcp__/.test(ev.tool_name) ? [['tool', ev.tool_name]] : []), // long names are cut in the card's header
+    ...Object.entries(i).filter(([k, v]) => !(k === 'description' && v === i.command)).map(([k, v]) => [k, show(v)]), // Muse sends one text as both
+  ];
+}
+
+// what Always would change, as [scope, exact rules] rows: every suggestion reply() sends. One it can't word shows as its JSON.
+const WHERE = { session: 'this session only', localSettings: 'this project, on this computer',
+  projectSettings: 'this project, for everyone who uses it', userSettings: 'every project on this computer' };
+const MODE = { acceptEdits: 'acceptEdits: file edits and common file commands stop asking', bypassPermissions: 'bypassPermissions: nothing asks anymore' };
+function grants(ev) {
+  return (Array.isArray(ev.permission_suggestions) ? ev.permission_suggestions : []).map(u => {
+    const where = u && Object.hasOwn(WHERE, u.destination) && WHERE[u.destination], full = a => Array.isArray(a) && a.length > 0;
+    if (where && u.type === 'addRules' && u.behavior === 'allow' && full(u.rules) && u.rules.every(r => r && r.toolName)) {
+      return [`Always allows, ${where}`, u.rules.map(r => (r.ruleContent == null ? `${r.toolName}, every call` : `${r.toolName}(${r.ruleContent})`)).join('\n')];
+    }
+    if (where && u.type === 'setMode' && u.mode) return [`Always sets the mode, ${where}`, MODE[u.mode] || String(u.mode)];
+    if (where && u.type === 'addDirectories' && full(u.directories)) return [`Always opens these folders, ${where}`, u.directories.join('\n')];
+    return ['Always changes', show(u)];
+  });
+}
+
 // what the island asks: a permission card or a question card. No req: the hook didn't wait, so it's answered in
 // the thread and the card only mirrors it. at keys the card's × for that one ask.
+const MAX_SHOW = 100e3; // characters; a bigger request can't be read here, so it is cut and answered in the thread
 function ask(ev) {
+  const req = ev.orb_wait ? ev.orb_req : undefined; // main sets orb_req on a held hook only; a sender's own could name another prompt
   if (ev.tool_name === 'AskUserQuestion') {
-    return { kind: 'question', req: ev.orb_req, at: ev.orb_ts, questions: (ev.tool_input || {}).questions || [] };
+    return { kind: 'question', req, at: ev.orb_ts, questions: (ev.tool_input || {}).questions || [] };
   }
+  const f = fields(ev), g = grants(ev), long = [...f, ...g].reduce((n, r) => n + r[0].length + r[1].length, 0) > MAX_SHOW;
   return {
-    kind: 'perm', req: ev.orb_req, at: ev.orb_ts, tool: ev.tool_name, detail: detail(ev),
-    always: Array.isArray(ev.permission_suggestions) && ev.permission_suggestions.length > 0,
+    kind: 'perm', req: long ? undefined : req, at: ev.orb_ts, tool: ev.tool_name, detail: long ? '' : detail(ev),
+    fields: long ? f.slice(0, 50).map(([k, v]) => [k.slice(0, 200), v.slice(0, 2000)]) : f, always: long ? [] : g, long,
   };
 }
+// a card you can answer stays until it is settled: a second held prompt from the same session goes to the thread (main.js push)
+const take = (s, ev) => { s.state = 'need'; if (!(s.ask && s.ask.req && ev.orb_wait)) s.ask = ask(ev); };
 
 function apply(map, ev) {
   const id = ev.session_id;
@@ -98,7 +129,7 @@ function apply(map, ev) {
       Object.assign(s, { state: 'think', steps: [], step: null, detail: '', desc: '', tool: '', ask: null });
       break;
     case 'PreToolUse':
-      if (ev.tool_name === 'AskUserQuestion') { s.state = 'need'; s.ask = ask(ev); break; } // shown, answered in the thread
+      if (ev.tool_name === 'AskUserQuestion') { take(s, ev); break; } // shown, answered in the thread
       if (s.ask && !s.ask.req) s.ask = null; // the next tool started, so the mirrored prompt was answered in the thread
       s.state = 'work';
       s.step = STEP[ev.tool_name] || null;
@@ -111,7 +142,7 @@ function apply(map, ev) {
       if (/wrap_up$/.test(ev.tool_name)) s.plan = []; // the app checks the list off there
       break;
     case 'PermissionRequest':
-      s.state = 'need'; s.detail = detail(ev); s.ask = ask(ev);
+      s.detail = detail(ev); take(s, ev);
       break;
     case 'PostToolUse':
     case 'PostToolUseFailure':
@@ -202,7 +233,8 @@ if (require.main === module) {
     permission_suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'rm x' }], behavior: 'allow', destination: 'localSettings' }],
     orb_wait: true, orb_req: 'r1' };
   e('PermissionRequest', perm);
-  assert.deepEqual(m.get('a').ask, { kind: 'perm', req: 'r1', at: undefined, tool: 'Bash', detail: 'rm x', always: true });
+  assert.deepEqual(m.get('a').ask, { kind: 'perm', req: 'r1', at: undefined, tool: 'Bash', detail: 'rm x', long: false,
+    fields: [['command', 'rm x']], always: [['Always allows, this project, on this computer', 'Bash(rm x)']] });
   apply(m, { session_id: 'b', cwd: '/x/SAVED', hook_event_name: 'UserPromptSubmit' });
   assert.equal(view(m)[0].id, 'a'); // needs-you sorts first
   assert.equal(m.get('b').desktop, false);

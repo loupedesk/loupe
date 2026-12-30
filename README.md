@@ -178,7 +178,7 @@ Claude sessions can leave dev servers, log tails and watchers running after you 
 - `npm run icons` re-exports the icons from `logo/`.
 - `npm run dist` builds the Windows installer into `dist\`, `npm run dist:mac` the Mac zips (on a Mac).
 - `node sessions.js` and `node hooks.js` run the self-checks.
-- Dev env vars: `LOUPE_SNAP=<png>` writes what the window draws every second, `LOUPE_CLICK=<file>` runs one line per second on the page (`js:` lines run as code), `LOUPE_NOTCH=WxH` fakes a notch, `LOUPE_USERDATA=<dir>` uses a scratch profile, `LOUPE_REAP=<ps1>` swaps the Processes scan (checks only).
+- Dev env vars (from source; the released app ignores `LOUPE_SNAP` drawing and `LOUPE_CLICK`): `LOUPE_SNAP=<png>` writes what the window draws every second, `LOUPE_CLICK=<file>` runs one line per second on the page (`js:` lines run as code), `LOUPE_NOTCH=WxH` fakes a notch, `LOUPE_USERDATA=<dir>` uses a scratch profile, `LOUPE_REAP=<ps1>` swaps the Processes scan (checks only).
 
 ## Release an update
 

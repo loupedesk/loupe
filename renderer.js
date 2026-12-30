@@ -11,7 +11,8 @@ let hovered = false, last = [];
 // a bad Claude link (main.js linkState): { state, problem } or null. linkLater: Not now, until the state changes
 let linkBad = null, linkLater = false;
 const linkOn = () => !!linkBad && !linkLater;
-const LINKWORD = { none: 'Claude not linked', broken: 'Claude link needs repair', node: 'Node.js not found' };
+const noPipe = () => linkOn() && linkBad.state === 'pipe'; // no hook can arrive: shows even over a listed session (Muse)
+const LINKWORD = { pipe: 'not connected', none: 'Claude not linked', broken: 'Claude link needs repair', node: 'Node.js not found' };
 
 // Mac: main passes the notch size (pt) as ?notch=WxH; index.html's .notch rules shape the island around it
 const notch = new URLSearchParams(location.search).get('notch');
@@ -92,6 +93,10 @@ function sync(list) {
 // cards closed with the × stay closed for that ask; mirrored asks have no req, so key them by session + arrival
 const dismissed = new Set();
 const askKey = s => s.ask.req || `${s.id}:${s.ask.at}`;
+// the card you are reading stays first until its ask is gone; a newer prompt waits behind it. By arrival, not req: a
+// held ask handed back to the thread loses its req but is the same prompt.
+const askId = s => `${s.id}:${s.ask.at}`;
+const pickAsk = (asking, held) => asking.find(s => askId(s) === held) || asking[0];
 
 // the pill stays on one thread while it works, so it doesn't flip between threads on every call; needs-you and stopped still win
 let pinned = null;
@@ -114,11 +119,11 @@ function render(list) {
   // Claude in front: you answer there, so the panel doesn't pop open. The orb still shows "needs you".
   if (!closing) setOpen(hovered || (!claudeFront && (asking.length > 0 || list.some(s => s.state === 'need' && !s.ask))));
 
-  const st = !head && linkOn() ? 'need' : dotState(head); // a bad Claude link reads like a needs-you
+  const st = noPipe() || (!head && linkOn()) ? 'need' : dotState(head); // a bad Claude link reads like a needs-you
   setDots(st);
   if (!dictDot) { // dictating: the pill is the recorder until it's done
-    say(projEl, head ? [head.name, step(head)].filter(Boolean).join(' › ') : '');
-    say(verbEl, head ? verb(head, notch ? 'ear' : 'pill') : linkOn() ? LINKWORD[linkBad.state] : '');
+    say(projEl, head && !noPipe() ? [head.name, step(head)].filter(Boolean).join(' › ') : '');
+    say(verbEl, head && !noPipe() ? verb(head, notch ? 'ear' : 'pill') : linkOn() ? LINKWORD[linkBad.state] : '');
     verbEl.classList.toggle('need', st === 'need');
   }
   cntEl.textContent = act.length; cntEl.classList.toggle('on', act.length >= 2); // shown by the Count setting, not when open or in the orb
@@ -136,7 +141,7 @@ function render(list) {
   more.textContent = term ? `${sess.classList.contains('showterm') ? '−' : '+'}${term} terminal` : '';
 
   island.classList.toggle('asking', asking.length > 0);
-  renderAsk(asking[0], asking.length - 1);
+  renderAsk(pickAsk(asking, held), asking.length - 1);
   cues(list);
   renderProcs();
 }
@@ -200,7 +205,11 @@ function cues(list) {
 // ask card: rebuilt only when the request changes, so a half-picked multi-select survives state pushes
 const askEl = $('card');
 const ICON = { Bash: 'run', PowerShell: 'run', Edit: 'edit', Write: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit', Read: 'read' };
-let shown = null;
+let shown = null, held = null; // held: askId of the card on screen
+// a card that just changed or appeared ignores clicks for half a second: that click was meant for what was there before
+const GUARD_MS = 500;
+let swapAt = -GUARD_MS;
+askEl.addEventListener('click', e => { if (performance.now() - swapAt < GUARD_MS) { e.stopPropagation(); e.preventDefault(); } }, true);
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -215,6 +224,17 @@ function btn(text, cls, onClick) {
   return b;
 }
 
+// labelled text in a box that scrolls, with "More below" over its corner until the end shows. Always textContent, never HTML.
+function box(rows, cls) {
+  const wrap = el('div', 'box'), code = el('div', 'code ' + cls), below = el('span', 'below', 'More below');
+  rows.forEach(([k, v]) => { if (rows.length > 1 || cls === 'rules') code.append(el('div', 'k', k)); code.append(el('div', 'v', v)); });
+  const mark = () => below.classList.toggle('on', code.scrollTop + code.clientHeight < code.scrollHeight - 2);
+  code.onscroll = mark;
+  new ResizeObserver(mark).observe(code); // also when the panel opens: closed, the box has no height
+  wrap.append(code, below);
+  return wrap;
+}
+
 function renderAsk(s, waiting) {
   const key = s ? askKey(s) : null;
   if (key === shown) {
@@ -222,11 +242,11 @@ function renderAsk(s, waiting) {
     if (w) w.textContent = waiting > 0 ? `+${waiting} waiting` : '';
     return;
   }
-  shown = key;
+  shown = key; held = s ? askId(s) : null; swapAt = performance.now();
   window.loupe.focus(false); // a new card or none: give the keyboard back
   askEl.replaceChildren();
   if (!s) return;
-  const a = s.ask, send = choice => { shown = null; window.loupe.answer(a.req, choice); };
+  const a = s.ask, send = choice => { shown = held = null; window.loupe.answer(a.req, choice); };
 
   const who = el('div', 'who');
   who.append(el('b', '', s.name), ...(step(s) ? [el('span', 'st', step(s))] : []));
@@ -245,17 +265,19 @@ function renderAsk(s, waiting) {
   const close = el('button', 'link');
   close.title = 'Dismiss';
   close.innerHTML = '<svg class="i" style="width:13px;height:13px"><use href="#x"/></svg>';
-  close.onclick = () => { dismissed.add(key); if (a.req) send('app'); shown = null; render(last); };
+  close.onclick = () => { dismissed.add(key); if (a.req) send('app'); shown = held = null; render(last); };
   who.append(close);
   askEl.append(who);
 
   if (a.kind === 'perm') {
-    if (a.detail) askEl.append(el('div', 'code', a.detail));
+    if (a.fields.length) askEl.append(box(a.fields, ''));
+    if (a.req && a.always.length) askEl.append(box(a.always, 'rules'));
     const row = el('div', 'btns');
     row.append(inApp, el('span', 'sp'));
+    if (a.long) row.append(el('span', 'mnote', 'Too long to show in full'));
     if (!a.req) { inApp.classList.add('pri'); return askEl.append(row); } // mirrored: answered in the thread, so In Claude is the one action
     row.append(btn('Allow', 'pri', () => send('allow')), btn('Deny', '', () => send('deny')));
-    if (a.always) row.append(btn('Always', '', () => send('always')));
+    if (a.always.length) row.append(btn('Always', '', () => send('always')));
     askEl.append(row);
     return;
   }
@@ -357,6 +379,7 @@ window.loupe.onConfig(c => {
 function setOpen(open) {
   if (open && moving) return; // Move island: it stays closed while you drag it
   if (island.classList.contains('open') === open && !fading) return;
+  if (open) swapAt = performance.now(); // the card appears under the cursor
   if (!open) muteEl.parentElement.classList.remove('show'); // slider starts hidden next time
   if (!open) { pview = false; pask = null; review = false; } // opens on the thread list next time
   if (morph) morph.cancel();
@@ -447,7 +470,7 @@ more.addEventListener('click', () => sess.classList.toggle('showterm'));
 let dragged = false, canDrag = false; // main says: Windows, and Lock position off
 window.loupe.onConfig(c => { canDrag = !!c.canDrag; });
 if (!notch) island.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || !canDrag || e.target.closest('button, input, textarea')) return;
+  if (e.button !== 0 || !canDrag || e.target.closest('button, input, textarea, .code')) return;
   const corner = document.documentElement.classList.contains('corner');
   const x0 = e.screenX, y0 = e.screenY, id = e.pointerId;
   let going = false; // this press has turned into a drag
@@ -689,6 +712,7 @@ function drawLink() {
   const st = linkBad.state, t = {
     none: ['Link Claude Code to LOUPE', 'Adds 10 hooks to Claude Code so your sessions show here. Your other hooks stay, and settings.json is backed up first.', 'Link Claude'],
     broken: ['Claude link needs repair', `${linkBad.problem} Link details in Settings has the full list.`, 'Repair link'],
+    pipe: ['LOUPE is not connected', `${linkBad.problem} Sessions and prompts stay in Claude until it is.`, 'Try again'],
     node: ['Node.js not found', "Claude runs LOUPE's hooks with node. Install it, then repair the link.", 'Get Node.js'],
   }[st];
   linkEl.innerHTML = `<div class="tile"><div class="q">${esc(t[0])}</div><p>${esc(t[1])}</p><div class="btns">` +

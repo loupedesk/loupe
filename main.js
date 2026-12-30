@@ -181,6 +181,8 @@ function release() {
   push();
 }
 
+// why hooks can't reach LOUPE (the pipe won't open), or '': shown on the island like a bad Claude link
+let pipeBad = '';
 function listen() {
   const server = net.createServer(sock => {
     pipe.lines(sock, line => {
@@ -220,10 +222,12 @@ function listen() {
     sock.on('error', () => {});
   });
   // a private address, written to ~/.loupe/pipe for relay.js (pipe.js). Opened here, after the single-instance lock.
-  const addr = pipe.open(path.dirname(RELAY));
+  const failed = e => { console.log('pipe failed', e.message); pipeBad = e.code || e.message; menu(); }; // the island keeps running; hooks fall back to the thread
+  let addr;
+  try { addr = pipe.open(path.dirname(RELAY)); } catch (e) { return failed(e); }
   if (MAC) try { fs.unlinkSync(addr); } catch {} // stale socket from a crash; the single-instance lock means no live one
-  server.on('error', e => console.log('pipe failed', e.message)); // the island keeps running; hooks fall back to the thread
-  server.listen(addr);
+  server.on('error', failed);
+  server.listen(addr, () => { if (pipeBad) { pipeBad = ''; menu(); } });
 }
 
 // tray "Check Claude Code hooks": node, the 10 relay hooks, leftovers, last event. Fix backs up settings.json first.
@@ -246,8 +250,9 @@ function readSettings() {
   catch (e) { return { settings: {}, bad: e.code === 'ENOENT' ? '' : e.message }; }
 }
 // none: no LOUPE hooks. broken: some are wrong, or settings.json or the relay. node: no node. waiting: all set,
-// nothing arrived since launch. ok: events arrive. problem: the one line the island shows.
+// nothing arrived since launch. ok: events arrive. pipe: LOUPE can't listen. problem: the one line the island shows.
 function linkState() {
+  if (pipeBad) return { state: 'pipe', problem: `LOUPE can't open its connection (${pipeBad}).` };
   const { settings, bad } = readSettings(), r = hooks.check(settings, RELAY);
   const wrong = r.events.find(e => !e.ok);
   const problem = bad ? "settings.json can't be read." : !fs.existsSync(RELAY) ? 'relay.js is missing.'
@@ -257,11 +262,11 @@ function linkState() {
     : lastEvent ? 'ok' : 'waiting';
   return { state, problem };
 }
-const BAD = ['none', 'broken', 'node'];
+const BAD = ['none', 'broken', 'node', 'pipe'];
 const hhmm = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 let linkKey = '';
 function linkLine(state) {
-  return { none: 'Claude not linked', broken: 'Claude link needs repair', node: 'Node.js not found',
+  return { none: 'Claude not linked', broken: 'Claude link needs repair', node: 'Node.js not found', pipe: 'Not connected to Claude',
     waiting: 'Linked · waiting for a session', ok: `Linked · ${hhmm(lastEvent)}${lastName ? `, ${lastName}` : ''}` }[state];
 }
 
@@ -292,6 +297,7 @@ function testEvent() {
 }
 let linking = false;
 async function link() {
+  if (pipeBad) return listen(); // Try again
   if (linking) return;
   linking = true;
   try { await linkOnce(); } finally { linking = false; }
@@ -326,12 +332,13 @@ function hookCheck(autoFix, onlyIfBad) {
     `node: ${node ? `${node}${MAC ? ` (${nodeInfo.path})` : ''}` : 'not found, install Node.js'}`,
     `relay: ${RELAY.replace(/\\/g, '/')}${fs.existsSync(RELAY) ? '' : ' (missing)'}`,
     bad ? `settings.json can't be read: ${bad}` : '',
+    pipeBad ? `connection: not open (${pipeBad})` : '',
     '', ...r.events.map(e => `${(e.ok ? 'ok' : e.count > 1 ? 'twice' : 'missing').padEnd(10)}${e.name}`),
     ...(r.stale.length ? ['', 'Old relay paths:', ...r.stale] : []),
     ...(r.coucou.length ? ['', 'Coucou hooks:', ...r.coucou] : []),
     '', `Last event: ${ago}`,
   ];
-  const ok = r.ok && !!node && !bad;
+  const ok = r.ok && !!node && !bad && !pipeBad;
   const fixable = !r.ok && !bad;
   if (onlyIfBad && ok) return;
   (autoFix && fixable ? Promise.resolve({ response: 0 }) : popups.ask({
@@ -1357,8 +1364,8 @@ app.whenReady().then(() => {
   setInterval(push, 1000); // done -> idle fade, stale drop
   setInterval(releaseIfAway, 5000);
 
-  // dev: LOUPE_SNAP=out.png writes what the window draws every second
-  if (process.env.LOUPE_SNAP) {
+  // dev: LOUPE_SNAP=out.png writes what the window draws every second. Never in the released app: LOUPE_CLICK can press Allow
+  if (process.env.LOUPE_SNAP && !app.isPackaged) {
     console.log('win', JSON.stringify(win.getBounds()), 'display', JSON.stringify(screen.getPrimaryDisplay().bounds),
       'workArea', JSON.stringify(screen.getPrimaryDisplay().workArea), 'notch', JSON.stringify(notchNow));
     win.webContents.on('console-message', e => console.log('renderer:', e.message));
