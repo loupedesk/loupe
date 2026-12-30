@@ -153,9 +153,9 @@
   .who .t svg { flex: none; }
   .who .sp { flex: 1; }
   .code { font: 12px/1.6 var(--mono); background: rgba(0,0,0,.25); border-radius: 8px; padding: 8px 10px; margin: 0 6px;
-          white-space: pre-wrap; overflow-wrap: anywhere; max-height: 190px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3a3a40 transparent; }
-  /* the whole request, then what Always would change. Both fit the window with the buttons at Size Large (400 px) */
-  .code.rules { max-height: 84px; }
+          white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(190px, calc(100vh - 250px)); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3a3a40 transparent; }
+  /* the whole request, then what Always would change. Both fit the window at Size Large (400 px) in the narrower corner card, where the buttons take two rows */
+  .code.rules { max-height: 98px; }
   .code .k { font-size: 11px; color: var(--faint); }
   .code .v + .k { margin-top: 6px; }
   .box { position: relative; }

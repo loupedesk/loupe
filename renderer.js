@@ -114,7 +114,7 @@ function render(list) {
 
   island.classList.toggle('empty', !list.length && !linkOn()); // not linked: stay visible, like a needs-you
   const head = top(list);
-  island.classList.toggle('idle', !!head && (head.state === 'idle' || head.state === 'done')); // lighter glass
+  island.classList.toggle('idle', !!head && !noPipe() && (head.state === 'idle' || head.state === 'done')); // lighter glass
   const asking = list.filter(s => s.ask && !dismissed.has(askKey(s)));
   // Claude in front: you answer there, so the panel doesn't pop open. The orb still shows "needs you".
   if (!closing) setOpen(hovered || (!claudeFront && (asking.length > 0 || list.some(s => s.state === 'need' && !s.ask))));
@@ -225,10 +225,14 @@ function btn(text, cls, onClick) {
 }
 
 // labelled text in a box that scrolls, with "More below" over its corner until the end shows. Always textContent, never HTML.
-function box(rows, cls) {
+function box(rows, cls, onEnd = () => {}) { // onEnd: the last line has been on screen
   const wrap = el('div', 'box'), code = el('div', 'code ' + cls), below = el('span', 'below', 'More below');
   rows.forEach(([k, v]) => { if (rows.length > 1 || cls === 'rules') code.append(el('div', 'k', k)); code.append(el('div', 'v', v)); });
-  const mark = () => below.classList.toggle('on', code.scrollTop + code.clientHeight < code.scrollHeight - 2);
+  const mark = () => {
+    const under = code.scrollTop + code.clientHeight < code.scrollHeight - 2;
+    below.classList.toggle('on', under);
+    if (code.clientHeight && !under) onEnd();
+  };
   code.onscroll = mark;
   new ResizeObserver(mark).observe(code); // also when the panel opens: closed, the box has no height
   wrap.append(code, below);
@@ -271,13 +275,15 @@ function renderAsk(s, waiting) {
 
   if (a.kind === 'perm') {
     if (a.fields.length) askEl.append(box(a.fields, ''));
-    if (a.req && a.always.length) askEl.append(box(a.always, 'rules'));
+    const always = btn('Always', '', () => send('always'));
+    always.disabled = true; // until every rule it adds has been on screen
+    if (a.req && a.always.length) askEl.append(box(a.always, 'rules', () => { always.disabled = false; }));
     const row = el('div', 'btns');
     row.append(inApp, el('span', 'sp'));
     if (a.long) row.append(el('span', 'mnote', 'Too long to show in full'));
     if (!a.req) { inApp.classList.add('pri'); return askEl.append(row); } // mirrored: answered in the thread, so In Claude is the one action
     row.append(btn('Allow', 'pri', () => send('allow')), btn('Deny', '', () => send('deny')));
-    if (a.always.length) row.append(btn('Always', '', () => send('always')));
+    if (a.always.length) row.append(always);
     askEl.append(row);
     return;
   }
