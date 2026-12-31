@@ -2,6 +2,10 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## 0.3.36 (2026-12-31)
+
+- Windows: LOUPE opens again by itself after an update, even when Windows Explorer is stuck. The 0.3.35 update could leave it closed.
+
 ## 0.3.35 (2026-12-30)
 
 Safer approvals. Update if you answer prompts on LOUPE.
