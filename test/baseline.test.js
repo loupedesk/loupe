@@ -78,6 +78,14 @@ test('EXIT-2: uninstall takes out only LOUPE hooks (backup first) and ~/.loupe, 
   fs.rmSync(home, { recursive: true, force: true });
 });
 
+test('an update opens LOUPE again by itself, without going through Explorer', () => {
+  // the stock installer asks Explorer to open the app, once: on 2026-12-30 that failed and LOUPE stayed closed
+  const nsh = src('build/installer.nsh');
+  assert.match(nsh, /!macro customInstall\s+\$\{if\} \$\{isUpdated\}\s+\$\{andIf\} \$\{isForceRun\}\s+Exec '"\$INSTDIR\\LOUPE\.exe" --updated'\s+\$\{endIf\}\s+!macroend/);
+  // both openings can work: the second copy must still leave at once
+  assert.ok(src('main.js').includes('if (!app.requestSingleInstanceLock()'));
+});
+
 test('MEM-2: when every thread goes quiet the island hands Blink its caches back (5 s later, cancelled by new work)', () => {
   assert.match(src('preload.js'), /trim: \(\) => webFrame\.clearCache\(\)/);
   const r = src('renderer.js');
