@@ -12,6 +12,7 @@ let hovered = false, last = [];
 let linkBad = null, linkLater = false;
 const linkOn = () => !!linkBad && !linkLater;
 const noPipe = () => linkOn() && linkBad.state === 'pipe'; // no hook can arrive: shows even over a listed session (Muse)
+const linkFailed = () => linkOn() && linkBad.state !== 'none'; // red; not linked yet is setup, in cyan
 const LINKWORD = { pipe: 'not connected', none: 'Claude not linked', broken: 'Claude link needs repair', node: 'Node.js not found' };
 
 // Mac: main passes the notch size (pt) as ?notch=WxH; index.html's .notch rules shape the island around it
@@ -120,11 +121,12 @@ function render(list) {
   if (!closing) setOpen(hovered || (!claudeFront && (asking.length > 0 || list.some(s => s.state === 'need' && !s.ask))));
 
   const st = noPipe() || (!head && linkOn()) ? 'need' : dotState(head); // a bad Claude link reads like a needs-you
-  setDots(st);
+  const failed = linkFailed() && (noPipe() || !head);
+  setDots(failed ? 'err' : st);
   if (!dictDot) { // dictating: the pill is the recorder until it's done
     say(projEl, head && !noPipe() ? [head.name, step(head)].filter(Boolean).join(' › ') : '');
     say(verbEl, head && !noPipe() ? verb(head, notch ? 'ear' : 'pill') : linkOn() ? LINKWORD[linkBad.state] : '');
-    verbEl.classList.toggle('need', st === 'need');
+    verbEl.classList.toggle('need', st === 'need'); verbEl.classList.toggle('bad', failed);
   }
   cntEl.textContent = act.length; cntEl.classList.toggle('on', act.length >= 2); // shown by the Count setting, not when open or in the orb
 
@@ -595,7 +597,7 @@ if (notch && window.loupe.onMenubar) {
 // of suggested kills at the bottom: everything thread-less, plus the tasks of threads idle 2 h or more.
 // Keep rows (allow.txt) are never suggested. Every kill asks first.
 const IDLE_MS = 2 * 3600e3, YOUNG_H = 1 / 60; // rows under a minute old are tool calls still running: not shown
-let procsCfg = { ok: false, on: false, asked: true }, procs = null, pview = false, pask = null, review = false, presult = '';
+let procsCfg = { ok: false, on: false, asked: true }, procs = null, pview = false, pask = null, review = false, presult = '', pfail = ''; // pfail: the red headline when a kill failed
 const openG = new Set(), unpicked = new Set();
 const procsEl = $('procs'), procrow = $('procrow'), chipEl = $('chip'), updEl = $('upd');
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -662,8 +664,8 @@ function renderProcs() {
     const set = all.filter(r => pask.includes(r.Pid)), m = set.reduce((a, r) => a + r.MemMB, 0);
     h += `<div class="sline"><span class="sum"><b>Kill ${set.length === 1 ? esc(set[0].Label || set[0].Name) : `${set.length} processes`}?</b> ${m} MB, can't be undone</span>` +
       `<button class="btn sm" data-a="no">Cancel</button><button class="btn sm kill" data-a="yes">Kill</button></div>`;
-  } else if (presult) {
-    h += `<div class="sline"><span class="sum">${esc(presult)}</span></div>`;
+  } else if (presult || pfail) {
+    h += `<div class="sline"><span class="sum">${pfail ? `<b class="bad">${esc(pfail)}</b> ` : ''}${esc(presult)}</span></div>`;
   } else if (!sg.length) {
     h += '<div class="sline"><span class="sum">Nothing to kill</span></div>';
   } else {
@@ -678,7 +680,7 @@ function renderProcs() {
 }
 
 window.loupe.onProcs(p => { procs = p; render(last); });
-procrow.onclick = e => { e.stopPropagation(); pview = true; presult = ''; window.loupe.procs(); renderProcs(); };
+procrow.onclick = e => { e.stopPropagation(); pview = true; presult = pfail = ''; window.loupe.procs(); renderProcs(); };
 updEl.addEventListener('click', e => {
   e.stopPropagation();
   const a = e.target.closest('[data-a]'); if (!a) return;
@@ -697,12 +699,13 @@ procsEl.addEventListener('click', async e => {
   else if (a === 'no') pask = null;
   else if (a === 'kp') pask = suggested(procGroups()).filter(x => !unpicked.has(x.r.Pid)).map(x => x.r.Pid);
   else if (a === 'yes') {
-    const pids = pask; pask = null; review = false; presult = 'Killing…'; renderProcs();
+    const pids = pask; pask = null; review = false; pfail = ''; presult = 'Killing…'; renderProcs();
     const rowsNow = procGroups().flatMap(g => g.rows); // pid@start, so a reused PID is never killed
     const out = await window.loupe.kill(pids.map(p => { const r = rowsNow.find(x => x.Pid === p); return r ? `${p}@${r.Started}` : String(p); }));
-    const ok = out.filter(l => / killed /.test(l)).length, bad = out.length - ok;
-    presult = bad ? `${ok} killed, ${bad} not: ${out.find(l => !/ killed /.test(l))}` : `${ok} killed`;
-    setTimeout(() => { presult = ''; renderProcs(); }, 4000);
+    const ok = out.filter(l => / killed /.test(l)).length, gone = out.filter(l => / already gone$/.test(l)).length, bad = pids.length - ok - gone;
+    pfail = bad ? `${bad} of ${pids.length} not killed` : '';
+    presult = bad ? out.find(l => !/ killed | already gone$/.test(l)) || '' : `${ok} killed${gone ? `, ${gone} already gone` : ''}`;
+    setTimeout(() => { presult = pfail = ''; renderProcs(); }, 4000);
   }
   else if (t.dataset.g) { const k = t.dataset.g; openG.has(k) ? openG.delete(k) : openG.add(k); }
   else if (t.dataset.kill) pask = [+t.dataset.kill];
@@ -715,15 +718,16 @@ const linkEl = $('link');
 function drawLink() {
   island.classList.toggle('linkbad', linkOn());
   if (!linkOn()) return linkEl.replaceChildren();
-  const st = linkBad.state, t = {
+  const st = linkBad.state, failed = linkFailed(), t = {
     none: ['Link Claude Code to LOUPE', 'Adds 10 hooks to Claude Code so your sessions show here. Your other hooks stay, and settings.json is backed up first.', 'Link Claude'],
-    broken: ['Claude link needs repair', `${linkBad.problem} Link details in Settings has the full list.`, 'Repair link'],
-    pipe: ['LOUPE is not connected', `${linkBad.problem} Sessions and prompts stay in Claude until it is.`, 'Try again'],
-    node: ['Node.js not found', "Claude runs LOUPE's hooks with node. Install it, then repair the link.", 'Get Node.js'],
+    broken: ['Claude link needs repair', `${linkBad.problem} Sessions and prompts may not show here until it is fixed.`, 'Repair link'],
+    pipe: ['I am not connected to Claude', 'Sessions and prompts stay in Claude until I am.', 'Try again'],
+    node: ['Node.js not found', 'Claude reaches me through Node.js, so sessions may not show here. Install it, then quit LOUPE and open it again.', 'Get Node.js'],
   }[st];
-  linkEl.innerHTML = `<div class="tile"><div class="q">${esc(t[0])}</div><p>${esc(t[1])}</p><div class="btns">` +
-    (st === 'node' ? '<button class="btn" data-a="link">Repair link</button>' : '<button class="btn" data-a="later">Not now</button>') +
-    `<button class="btn pri" data-a="${st === 'node' ? 'node' : 'link'}">${esc(t[2])}</button></div></div>`;
+  linkEl.classList.toggle('bad', failed);
+  linkEl.innerHTML = `<div class="tile"><div class="q">${esc(t[0])}</div><p>${esc(t[1])}</p>` +
+    (linkBad.details ? `<details class="det"><summary>Details</summary><pre>${esc(linkBad.details)}</pre></details>` : '') +
+    `<div class="btns"><button class="btn" data-a="later">Not now</button><button class="btn ${failed ? 'kill' : 'pri'}" data-a="${st === 'node' ? 'node' : 'link'}">${esc(t[2])}</button></div></div>`;
 }
 linkEl.addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -738,16 +742,17 @@ window.loupe.onLink(l => { if (JSON.stringify(l) !== JSON.stringify(linkBad)) li
 const dwave = $('dwave'), dtm = $('dtm'), dtag = $('dtag'), BARS = 18, NOISE = 0.012, SILENT = 1200;
 dwave.innerHTML = '<i></i>'.repeat(BARS);
 const dbars = [...dwave.children];
-let rec = null, dictEnd = 0;
+let rec = null, dictEnd = 0, micBad = ''; // micBad: why the mic did not open, kept for main's "noaudio" reply
 function dictShow(s, words) {
   clearTimeout(dictEnd);
   dictDot = s === 'done' ? 'idle' : s || null; // done: the mark settles while "pasted" shows
   island.classList.toggle('dict', !!s);
   island.classList.toggle('polish', s === 'polish');
-  if (s) { dotNow = dictDot; kick(); say(verbEl, words); verbEl.classList.remove('need'); } else { setLevel(0); render(last); }
+  if (s) { dotNow = dictDot; kick(); say(verbEl, words); verbEl.classList.remove('need'); verbEl.classList.toggle('bad', s === 'noaudio' || s === 'err'); } else { setLevel(0); render(last); }
 }
 const dictLater = (ms, s, words) => { dictShow(s, words); dictEnd = setTimeout(() => dictShow(null), ms); };
 async function recStart(m) {
+  micBad = '';
   dtag.textContent = m.tag || '';
   dtm.textContent = '0:00';
   dbars.forEach(b => (b.style.height = '2px'));
@@ -774,11 +779,12 @@ async function recStart(m) {
       const sec = Math.floor((now - r.t0) / 1000);
       dtm.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
       const quiet = now - (r.lastLoud || r.t0) > SILENT;
-      if (quiet !== r.quiet) { r.quiet = quiet; dictShow(quiet ? 'noaudio' : 'listen', quiet ? 'no audio · check mic' : (m.locked || r.locked) ? 'hands-free' : 'listening'); }
+      if (quiet !== r.quiet) { r.quiet = quiet; dictShow(quiet ? 'noaudio' : 'listen', quiet ? 'no audio · check mic' : (m.locked || r.locked) ? 'hands-free' : 'listening'); if (r.heard) verbEl.classList.remove('bad'); } // a pause after speech is no failure
     }, 50);
   } catch (e) {
     r.failed = true;
-    dictShow('noaudio', 'mic blocked');
+    micBad = { NotFoundError: 'no mic found', NotAllowedError: 'mic access denied' }[e.name] || 'mic did not open';
+    dictShow('noaudio', micBad);
   }
 }
 function recEnd(r) {
@@ -819,6 +825,6 @@ window.loupe.onDict(m => {
   }
   if (m.phase === 'polish') return dictShow('polish', 'transcribing');
   if (m.phase === 'done') return dictLater(1200, 'done', `pasted · ${m.words} ${m.words === 1 ? 'word' : 'words'}`);
-  if (m.phase === 'noaudio') return dictLater(2500, 'noaudio', 'no audio · check mic');
+  if (m.phase === 'noaudio') return dictLater(2500, 'noaudio', micBad || 'no audio · check mic');
   if (m.phase === 'error') return dictLater(2500, 'err', m.text || 'dictation failed');
 });

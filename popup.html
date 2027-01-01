@@ -9,7 +9,7 @@
   color-scheme: dark;
   --base: #101114; --tile: #151517; --line: #26262a;
   --fg: #ececec; --dim: #a6a6ac; --faint: #939399;
-  --accent: #5fc3d3; --accent-hover: #79d3e0; --accent-ink: #061214; --danger: #9a4a4a;
+  --accent: #5fc3d3; --accent-hover: #79d3e0; --accent-ink: #061214; --danger: #9a4a4a; --danger-hover: #ad5656; --red: #e8736b;
   --sans: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   --mono: "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace;
   --ease: cubic-bezier(.32,.72,0,1);
@@ -42,6 +42,13 @@ body.below .card { transform-origin: 100% 0; }
 .btn { font-weight: 500; border: 0; border-radius: 999px; padding: 0 18px; min-height: 40px; background: var(--tile); color: var(--fg); transition: background .15s, transform .1s; }
 .btn:hover { background: #1c1c1f; } .btn:active { transform: scale(.97); }
 .btn.p { background: var(--accent); color: var(--accent-ink); font-weight: 600; } .btn.p:hover { background: var(--accent-hover); }
+.card.bad .t b, .row.bad .l { color: var(--red); }
+.card.bad .btn.p { background: var(--danger); color: #fff; } .card.bad .btn.p:hover { background: var(--danger-hover); }
+.det { margin: -4px 0 0 18px; }
+.det summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 7px; min-height: 28px; font-size: 12px; color: var(--dim); }
+.det summary::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .15s ease-out; }
+.det[open] summary::before { transform: rotate(45deg); }
+.det pre { margin: 4px 0 2px; padding: 9px 11px; border-radius: 8px; background: var(--tile); color: var(--dim); font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 190px; overflow: auto; user-select: text; }
 .bar { height: 4px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .bar i { display: block; height: 100%; width: 0; background: var(--fg); border-radius: inherit; transition: width .25s linear; }
 .meta { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--faint); }

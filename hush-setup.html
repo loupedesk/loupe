@@ -8,7 +8,7 @@
   color-scheme: dark;
   --base: #101114; --tile: #151517; --tile2: #1c1c1f;
   --fg: #ececec; --dim: #a6a6ac; --faint: #939399;
-  --accent: #5fc3d3; --accent-hover: #79d3e0; --accent-ink: #061214; --warn: #ff9f43; --ok: #4cd97b;
+  --accent: #5fc3d3; --accent-hover: #79d3e0; --accent-ink: #061214; --warn: #ff9f43; --red: #e8736b; --ok: #4cd97b;
   --sans: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   --mono: "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace;
   --ease: cubic-bezier(.32,.72,0,1);
@@ -39,6 +39,7 @@ h1 { margin: 0; font-size: 24px; font-weight: 400; letter-spacing: -.01em; }
 .btn:active { transform: scale(.97); }
 .link { background: none; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; padding: 6px 4px; font-size: 13px; }
 .note { font: 12px var(--mono); color: var(--faint); min-height: 1.4em; }
+.note.bad { color: var(--red); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style></head>
 <body>

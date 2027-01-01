@@ -93,7 +93,7 @@ const CHECKS = {
     const backs = { 'open glass over white': mix(surface, [255, 255, 255], open), solid: surface };
     for (const [bn, b] of Object.entries(backs)) {
       const tile = mix([255, 255, 255], b, 0.05); // .island .tile
-      for (const n of ['fg', 'dim', 'faint', 'accent']) {
+      for (const n of ['fg', 'dim', 'faint', 'accent', 'red']) {
         const r = ratio(rgb(v(n)), tile);
         if (r < 4.5) fail(`--${n} on a tile, ${bn}: ${r.toFixed(2)}:1, needs 4.5`);
       }

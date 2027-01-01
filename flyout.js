@@ -15,7 +15,7 @@ function paint() {
   document.body.classList.toggle('mac', S.mac);
   $('#line').hidden = S.link.bad; $('#fix').hidden = !S.link.bad;
   $('#line').textContent = S.link.bad ? '' : S.link.line;
-  $('#fix').textContent = S.link.bad ? S.link.line : '';
+  $('#fix').textContent = S.link.bad ? S.link.line : ''; $('#fix').classList.toggle('bad', S.link.failed);
   // session rows: text only, built with textContent
   const live = $('#live');
   live.hidden = S.link.bad || !S.rows.length;
@@ -33,7 +33,7 @@ function paint() {
   for (const b of document.querySelectorAll('.ws button')) b.setAttribute('aria-pressed', String(S.cfg.where === b.dataset.w));
   $('#snd').textContent = S.cfg.sound ? 'On' : 'Off';
   $('#hush').hidden = S.hush === null; // null: this LOUPE has no Hush add-on
-  if (S.hush !== null) $('#hush-s').textContent = cap(S.hush);
+  if (S.hush !== null) { $('#hush-s').textContent = cap(S.hush); $('#hush-s').classList.toggle('bad', S.hushBad); }
   $('#ver').textContent = S.ready ? `${S.version} → ${S.ready}` : S.version;
   $('#upd').hidden = !S.ready;
   kick();

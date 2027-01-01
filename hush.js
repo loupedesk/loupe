@@ -119,7 +119,7 @@ function create({ dir, onChange, log = () => {}, get = httpGet, flag = null, hel
       for (let i; (i = buf.indexOf('\n')) >= 0; buf = buf.slice(i + 1)) {
         try {
           const m = JSON.parse(buf.slice(0, i));
-          if (m.status !== 'standalone') set({ phase: 'running', ...m, note: st.note });
+          if (m.status !== 'standalone') set({ phase: 'running', ...m, note: st.note, lastError: '' }); // it runs again: an old error is no longer true
         } catch {}
       }
     });
@@ -191,7 +191,7 @@ function create({ dir, onChange, log = () => {}, get = httpGet, flag = null, hel
   async function disable() {
     want = false; own(false); clearTimeout(retry); clearInterval(daily);
     await stop();
-    set({ phase: 'off', note: '' });
+    set({ phase: 'off', note: '', lastError: '' });
   }
 
   const send = cmd => { try { child && child.stdin.write(cmd + '\n'); } catch {} };

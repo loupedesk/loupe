@@ -39,8 +39,11 @@ const HS = { active: false, claude: true, done: 0, running: false, err: '', note
 const HSTEPS = [['Claude opens Discord', 'In your Chrome, where you are signed in', 'Claude'], ['Makes an app named Hush', 'Asks you if a terms box needs a tick', 'Claude'],
   ['Adds the redirect', 'OAuth2, http://localhost', 'Claude'], ['Copies the Client ID', 'LOUPE catches it from the clipboard', 'Claude'],
   ['Reset Secret, then Copy', 'The one click that stays yours', 'you'], ['Hush is running', 'Keys saved where Hush reads them', 'LOUPE']];
-const fixBlock = (addon, err) => err ? `<div class="log">${esc(err)}</div><div class="row"><button class="btn p" data-fx="fix" data-ad="${addon}">Fix with Claude</button>` +
-  `<button class="btn" data-fx="retry" data-ad="${addon}">Retry</button><button class="link" data-fx="copy" data-ad="${addon}">Copy details</button></div>` +
+// "dictation:" is the one error whose meaning is known (dictate.js done: the clip is gone); any other shows its own text alone.
+const fixBlock = (addon, err) => err ? (err.startsWith('dictation:')
+  ? `<div class="fx"><p class="et">The last dictation failed.</p><p>The recording was not kept, so say it again.</p></div>` +
+    `<details class="det"><summary>Details</summary><pre>${esc(err)}</pre><button class="link" data-fx="copy" data-ad="${addon}">Copy details</button></details>`
+  : `<div class="log bad">${esc(err)}</div>`) + `<div class="row"><button class="btn p bad" data-fx="fix" data-ad="${addon}">Fix with Claude</button></div>` +
   (FX[addon] ? `<div class="note">${esc(FX[addon])}</div>` : '') : '';
 function hushExtra() {
   const h = S.hushSt || {}, tag = HS.running ? 'running' : HS.active ? 'setting up' : '';
@@ -50,7 +53,7 @@ function hushExtra() {
       (HS.claude ? '' : '<div class="note">Follow the steps in the Set up Hush window. This card turns to running when it is done.</div>') +
       (HS.claude ? `<ol class="stp">${HSTEPS.map(([t, d, w], k) => `<li class="${k < HS.done ? 'done' : k === HS.done ? 'now' + (w === 'you' ? ' you' : '') : ''}"><span class="n">${k < HS.done ? '✓' : k + 1}</span>` +
         `<span>${t}<small>${d}</small></span><span class="who">${w === 'Claude' && !HS.claude ? '' : w}</span></li>`).join('')}</ol>` : '');
-    if (HS.err) x += `<div class="note">${esc(HS.err)}</div>` + fixBlock('hush', HS.err);
+    if (HS.err) x += fixBlock('hush', HS.err);
   } else if (!S.cfg.hush || h.keys === false || !S.hushSt) {
     x = '<div class="row"><button class="btn p" data-hs="claude">Set up with Claude</button><button class="link" data-hs="guide">Do it myself</button><button class="link" data-a="hushkeys">Enter keys by hand</button></div>';
   }
@@ -68,8 +71,7 @@ async function startHush(mode) {
 async function fixAction(addon, what) {
   const text = await call('addonFixText', { addon });
   const copy = () => (text && navigator.clipboard ? navigator.clipboard.writeText(text).catch(() => {}) : null);
-  if (what === 'retry') { FX[addon] = ''; await call('setupSet', addon === 'hush' ? 'hush' : 'dictate', true).then(set); HS.err = ''; }
-  else if (what === 'copy') { await copy(); FX[addon] = text ? 'Details copied.' : 'Nothing to copy.'; }
+  if (what === 'copy') { await copy(); FX[addon] = text ? 'Details copied.' : 'Nothing to copy.'; }
   else { const r = await call('addonFix', { addon }); if (r && r.ok) FX[addon] = ''; else { await copy(); FX[addon] = 'Claude is not installed. Details copied instead.'; } }
   paint();
 }
@@ -83,22 +85,26 @@ api.onHushSetup && api.onHushSetup(e => {
   paint();
 });
 
+// redraw without folding a Details the user has open
+const fill = (el, html) => { const open = $('details[open]', el); el.innerHTML = html; const d = $('details', el); if (open && d) d.open = true; };
+
 function paint() {
   if (!S) return;
   document.body.classList.toggle('mac', S.mac);
   $('#first').hidden = mode !== 'first'; $('#settings').hidden = mode !== 'settings';
   const F = feats(), html = F.map(f => card(f)).join('') + (S.hush ? card(HUSH(), true) : '');
-  $('#fr-cards').innerHTML = html; $('#set-cards').innerHTML = html;
+  fill($('#fr-cards'), html); fill($('#set-cards'), html);
   $('#tiles').innerHTML = F.map(f => `<div class="tile${on(f.k) ? ' on' : ''}" title="${f.n}">${svg(f.ic, 28)}</div>`).join('');
   $('#cap').textContent = `${F.filter(f => on(f.k)).length} of ${F.length} on`;
 
   // the Claude link: session names are in the line, so text only
-  const bad = BAD.includes(S.link.state), fix = { none: 'Link Claude', broken: 'Repair link', node: 'Get Node.js', pipe: 'Try again' }[S.link.state];
+  const bad = BAD.includes(S.link.state), failed = bad && S.link.state !== 'none', fix = { none: 'Link Claude', broken: 'Repair link', node: 'Get Node.js', pipe: 'Try again' }[S.link.state];
   const line = S.link.line + (bad && S.link.problem ? ` · ${S.link.problem}` : '');
-  $('#island').classList.toggle('need', bad); $('#island-t').textContent = bad ? S.link.line : 'Ready';
-  $('#link-dot').className = `dot ${bad ? 'need' : 'ok'}`; $('#link-t').textContent = line;
+  $('#island').classList.toggle('need', bad); $('#island').classList.toggle('bad', failed); $('#island-t').textContent = bad ? S.link.line : 'Ready';
+  $('#link-dot').className = `dot ${failed ? 'bad' : bad ? 'need' : 'ok'}`; $('#link-t').textContent = line;
   const lb = $('#link'); lb.disabled = !bad; lb.textContent = bad ? fix : 'Linked'; lb.classList.toggle('p', bad);
   $('#s-link').textContent = line;
+  for (const id of ['#link-t', '#s-link', '#link', '#s-fix']) $(id).classList.toggle('bad', failed);
   $('#s-fix').hidden = !bad; $('#s-fix').textContent = fix || '';
 
   // first-run steps: 1 Link, w Where (Windows only), 2 Features
@@ -124,9 +130,12 @@ function paint() {
     $('#s-dkey').textContent = cur.conflict ? `Also used by: ${cur.conflict}` : cur.top ? 'Recommended: nothing else on this PC uses it' : '';
     $('#s-dict').textContent = S.dict.game ? 'Paused while Apex runs'
       : S.cfg.dictMode === 'hold' ? `Hold ${key}, talk, let go. Text pastes where you type.` : `Tap ${key}, talk, tap again. Text pastes where you type.`;
-    $('#s-whisper').textContent = S.dict.whisper || 'Not found: choose the whisper.cpp folder';
+    $('#s-whisper').textContent = S.dict.whisper || 'Not found. Dictation needs the whisper.cpp folder.';
+    const noW = !S.dict.whisper && !!S.cfg.dictate; // red only once dictation is on
+    $('#s-whisper').classList.toggle('bad', noW);
+    for (const c of ['p', 'bad']) $('[data-a=whisper]').classList.toggle(c, noW);
     $('#dict-tg').setAttribute('aria-pressed', String(!!S.cfg.dictate));
-    const df = $('#dict-fix'); df.hidden = !S.dict.lastError; df.innerHTML = fixBlock('dictation', S.dict.lastError);
+    const df = $('#dict-fix'); df.hidden = !S.dict.lastError; fill(df, fixBlock('dictation', S.dict.lastError));
   }
   // island rows
   $$('.win-only').forEach(r => (r.hidden = S.mac));

@@ -216,13 +216,15 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log: logOut }) {
     const w = whisper();
     if (!heard) { phase = 'idle'; return send({ phase: 'noaudio' }); }
     if (!w) { phase = 'idle'; return send({ phase: 'error', text: 'Whisper not found' }); }
+    lastError = ''; // Settings shows the last dictation's error, not an older one
     send({ phase: 'polish' });
     const wav = path.join(os.tmpdir(), `loupe-dict-${process.pid}.wav`), t0 = Date.now();
     try {
       fs.writeFileSync(wav, Buffer.from(bytes));
       const raw = await transcribe(wav, secs, w);
+      lastError = ''; // whisper-server failed but the CLI did the clip: nothing to fix
       const r = clean(raw, { exe, dict: cfg.dict, snips: cfg.snips });
-      if (!r.text) { phase = 'idle'; return send({ phase: 'noaudio' }); }
+      if (!r.text) { phase = 'idle'; return send({ phase: 'error', text: 'no words heard' }); }
       if (!demo) await paste(r.text, r.enter);
       const words = r.text.split(/\s+/).length;
       hist.unshift({ t: Date.now(), raw: raw.trim(), out: r.text, exe, secs: +secs.toFixed(1), ms: Date.now() - t0, words });
@@ -231,7 +233,7 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log: logOut }) {
       send({ phase: 'done', words });
     } catch (e) {
       fail('dictation: ' + e.message);
-      send({ phase: 'error', text: 'Whisper failed' });
+      send({ phase: 'error', text: 'failed · see Settings' });
     } finally {
       phase = 'idle'; idle();
       fs.rm(wav, { force: true }, () => {});
@@ -261,7 +263,7 @@ function create({ win, cfg, saveCfg, dir, frontExe, gameOn, log: logOut }) {
   function disable() {
     clearInterval(timer); clearInterval(gameTimer); timer = gameTimer = null;
     try { globalShortcut.unregister('Shift+Alt+Z'); } catch {}
-    cancel(); clearTimeout(idleT); stopServer();
+    cancel(); clearTimeout(idleT); stopServer(); lastError = '';
   }
   // shortcut: a hard LOUPE crash leaves its whisper-server (about 300 MB, idle) running until reboot; upgrade to a
   // Windows job object if orphans show up
