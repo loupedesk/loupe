@@ -23,6 +23,7 @@ test('config.json is still read from where the last version wrote it', () => {
   const src = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   assert.match(src('main.js'), /const cfgPath = path\.join\(app\.getPath\('userData'\), 'config\.json'\);\s+const cfg = store\.load\(cfgPath,/);
   assert.match(src('relay.js'), /Application Support\/LOUPE\/config\.json/);
+  assert.match(src('relay.js'), /\/loupe\/config\.json/); // Windows
 });
 
 // 0.3.30 and 0.3.31 saved only cx and cy (no aleft or adown), from the display's bottom right.
