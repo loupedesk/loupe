@@ -25,7 +25,7 @@ test('prompts.fix fills every field', () => {
   assert.ok(t.startsWith("LOUPE's Dictation add-on failed on this Windows 10.0.26300."));
   assert.ok(t.includes('Error: whisper-server: spawn ENOENT'));
   assert.ok(t.includes('LOUPE 0.3.11. Settings folder: C:/u/LOUPE. Log: C:/u/LOUPE/loupe.log (last 40 lines below).'));
-  assert.ok(t.includes('press Retry on the Dictation tile'));
+  assert.ok(t.includes('turn Dictation off and on in LOUPE Settings'));
   assert.ok(t.endsWith('--- loupe.log, last 40 lines ---\nline1\nline2'));
   assert.ok(!/\{[A-Za-z]+\}|undefined/.test(t));
 });

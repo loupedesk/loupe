@@ -17,7 +17,7 @@ function draw() {
   $('ok').hidden = !st.saved && !running;
   $('ok-t').textContent = running ? 'Hush is running' : 'Keys saved. Starting Hush';
   $('close').hidden = !running;
-  $('note').textContent = st.error;
+  $('note').textContent = st.error; $('note').classList.toggle('bad', !!st.error);
 }
 const on = typeof api.onHushSetup === 'function' ? api.onHushSetup : () => {};
 on(e => {

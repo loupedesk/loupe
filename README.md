@@ -102,7 +102,7 @@ Left click the tray icon: the panel's first line says whether Claude Code is lin
 
 - **Linked · 2:14 AM, JG WEBSITE NEW**: the time and session of the last hook event.
 - **Linked · waiting for a session**: the hooks are set, nothing has arrived since LOUPE started. Running sessions keep the hooks they started with, so restart them.
-- **Claude not linked**, **Claude link needs repair**, **Node.js not found**: the island stays visible with the same words in cyan, and opening it offers Link Claude, Repair link or Get Node.js. The tray panel and Settings have the same button. First run asks once.
+- **Claude not linked**, **Claude link needs repair**, **Node.js not found**: the island stays visible with the same words (cyan when not linked yet, red when something failed), and opening it offers Link Claude, Repair link or Get Node.js. The tray panel and Settings have the same button. First run asks once.
 
 Link Claude and Repair link back up `~/.claude/settings.json`, swap only LOUPE and Coucou hooks for the 10 LOUPE hooks, then send one test event through node and `~/.loupe/relay.js`. "Claude Code is linked" means that event reached LOUPE. On a Mac the hooks use node's full path from your login shell (`command -v node`), since the Claude app opened from the Dock may not have node on its PATH; plain `node` passes the check too.
 

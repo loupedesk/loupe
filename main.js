@@ -252,11 +252,11 @@ function readSettings() {
 // none: no LOUPE hooks. broken: some are wrong, or settings.json or the relay. node: no node. waiting: all set,
 // nothing arrived since launch. ok: events arrive. pipe: LOUPE can't listen. problem: the one line the island shows.
 function linkState() {
-  if (pipeBad) return { state: 'pipe', problem: `LOUPE can't open its connection (${pipeBad}).` };
+  if (pipeBad) return { state: 'pipe', problem: '', details: `Could not open the connection: ${pipeBad}` };
   const { settings, bad } = readSettings(), r = hooks.check(settings, RELAY);
   const wrong = r.events.find(e => !e.ok);
   const problem = bad ? "settings.json can't be read." : !fs.existsSync(RELAY) ? 'relay.js is missing.'
-    : wrong ? `${wrong.name} ${wrong.count > 1 ? 'is there twice' : wrong.count ? 'has the wrong timeout' : 'is missing'}.` : r.stale.length ? 'An old LOUPE hook is still there.'
+    : wrong ? `The ${wrong.name} hook ${wrong.count > 1 ? 'is there twice' : wrong.count ? 'has the wrong timeout' : 'is missing'}.` : r.stale.length ? 'An old LOUPE hook is still there.'
     : r.coucou.length ? 'Coucou hooks are still there.' : '';
   const state = !nodeInfo.version ? 'node' : problem ? (bad || r.events.some(e => e.count) || r.stale.length ? 'broken' : 'none')
     : lastEvent ? 'ok' : 'waiting';
@@ -278,6 +278,7 @@ function writeFix(settings) {
   store.prune(path.dirname(SETTINGS), 'settings.json.bak-loupe-', 3);
   if (!store.save(SETTINGS, JSON.stringify(hooks.fix(settings, RELAY, MAC && nodeInfo.path ? nodeInfo.path : 'node'), null, 2) + '\n')) throw new Error(`can't write ${SETTINGS}`);
 }
+const UNWRITTEN = 'I could not update settings.json. Nothing in it changed, so the link is as it was.';
 const getNode = () => shell.openExternal('https://nodejs.org/');
 function testEvent() {
   return new Promise(res => {
@@ -306,26 +307,28 @@ async function linkOnce() {
   findNode();
   if (!nodeInfo.version) {
     menu();
-    const { response } = await popups.ask({ type: 'warning', message: 'Node.js not found',
-      detail: "Claude runs LOUPE's hooks with node. Install Node.js, then Repair link in the tray.", buttons: ['Get Node.js', 'Close'], defaultId: 0, cancelId: 1 });
+    const { response } = await popups.ask({ type: 'error', message: 'Node.js not found',
+      detail: 'Claude reaches me through Node.js, so sessions may not show here. Install it, then quit LOUPE and open it again.', buttons: ['Get Node.js', 'Close'], defaultId: 0, cancelId: 1 });
     if (response === 0) getNode();
     return;
   }
   const { settings, bad } = readSettings();
-  if (bad) return popups.ask({ type: 'error', message: "settings.json can't be read", detail: 'Fix the file, then Repair link.', box: `${SETTINGS}\n${bad}`, mono: true });
-  try { writeFix(settings); } catch (e) { return popups.ask({ type: 'error', message: 'Link failed', box: e.message, mono: true }); }
+  if (bad) return popups.ask({ type: 'error', message: "settings.json can't be read", detail: 'I changed nothing in it. Fix the file, then press Repair link.', details: `${SETTINGS}\n${bad}` });
+  try { writeFix(settings); } catch (e) { return popups.ask({ type: 'error', message: 'Link failed', detail: UNWRITTEN, details: e.message }); }
   const ok = await testEvent();
   menu();
-  const { response } = await popups.ask({ type: ok ? 'info' : 'warning',
+  const { response } = await popups.ask({ type: ok ? 'info' : 'error',
     message: ok ? 'Claude Code is linked' : 'Hooks are set, but nothing arrived',
     detail: ok ? 'A test event reached LOUPE. New Claude sessions show on the island. Sessions that are already open show after you restart them.'
-      : `The test event did not reach LOUPE through ${nodeInfo.path} and ${RELAY.replace(/\\/g, '/')}. Link details has the full check.`,
+      : 'My test event did not reach me within 3 seconds. Sessions and prompts may not show here.',
+    details: ok ? '' : `node: ${nodeInfo.path}\nrelay: ${RELAY.replace(/\\/g, '/')}`,
     buttons: ok ? ['OK'] : ['Link details', 'Close'], defaultId: 0, cancelId: ok ? 0 : 1 });
   if (!ok && response === 0) hookCheck();
 }
 
 function hookCheck(autoFix, onlyIfBad) {
   const node = findNode().version;
+  menu(); // Node.js may have been installed since launch
   const { settings, bad } = readSettings(), r = hooks.check(settings, RELAY);
   const ago = lastEvent ? `${Math.round((Date.now() - lastEvent) / 1000)} s ago${lastName ? `, ${lastName}` : ''}` : 'none since LOUPE started';
   const lines = [
@@ -341,14 +344,17 @@ function hookCheck(autoFix, onlyIfBad) {
   const ok = r.ok && !!node && !bad && !pipeBad;
   const fixable = !r.ok && !bad;
   if (onlyIfBad && ok) return;
+  const L = linkState(), list = lines.filter((l, i) => l || lines[i - 1]).join('\n').trim();
+  const why = { node: 'I could not find Node.js, so sessions and prompts may not reach me.', pipe: 'I could not open my connection, so sessions and prompts stay in Claude.' }[L.state]
+    || `${L.problem.replace(/\.$/, '')}, so sessions and prompts may not show here.`;
   (autoFix && fixable ? Promise.resolve({ response: 0 }) : popups.ask({
-    type: ok ? 'info' : 'warning', message: ok ? 'Claude Code hooks are set' : 'Claude Code hooks need a look',
-    box: lines.filter((l, i) => l || lines[i - 1]).join('\n').trim(), mono: true,
-    detail: fixable ? 'Fix hooks backs up settings.json, removes old LOUPE and Coucou hooks and adds the 10 LOUPE hooks. Other hooks stay.' : '',
+    type: ok ? 'info' : L.state === 'none' ? 'warning' : 'error', message: ok ? 'Claude Code hooks are set' : 'Claude Code hooks need a look',
+    ...(ok ? { box: list, mono: true } : { details: list }),
+    detail: ok ? '' : why + (fixable ? ' Fix hooks backs up settings.json, then replaces old LOUPE and Coucou hooks. Other hooks stay.' : ''),
     buttons: fixable ? ['Fix hooks', 'Close'] : ['Close'], defaultId: 0, cancelId: fixable ? 1 : 0,
   })).then(({ response }) => {
     if (!fixable || response !== 0) return;
-    try { writeFix(settings); } catch (e) { return popups.ask({ type: 'error', message: 'Fix failed', box: e.message, mono: true }); }
+    try { writeFix(settings); } catch (e) { return popups.ask({ type: 'error', message: 'Fix failed', detail: UNWRITTEN, details: e.message }); }
     menu();
     hookCheck(); // show the result
   });
@@ -862,7 +868,7 @@ app.whenReady().then(() => {
     const r = await dialog.showOpenDialog({ title: 'The whisper.cpp folder (whisper-cli.exe and a ggml model)', properties: ['openDirectory'] });
     if (r.canceled || !r.filePaths[0]) return;
     cfg.whisperDir = r.filePaths[0]; saveCfg();
-    if (!dict.findWhisper(cfg.whisperDir)) say('No Whisper there', 'LOUPE needs whisper-cli.exe and a ggml-*.bin model in that folder or one under it.');
+    if (!dict.findWhisper(cfg.whisperDir)) popups.ask({ type: 'error', message: 'No Whisper there', detail: 'I did not find whisper-cli.exe and a ggml-*.bin model in that folder or one under it. Dictation needs both.' });
   };
   let keysWin = null;
   const hushKeys = () => {
@@ -883,15 +889,15 @@ app.whenReady().then(() => {
     if (!/^[\w-]{16,64}$/.test(secret)) return 'That secret does not look right. Reset Secret and copy it again.';
     if (MAC) {
       try { require('./hush').saveMacKeys(path.join(HUSH_STATE, 'keys.json'), id, secret); }
-      catch (err) { crash('hush keys', err); return 'Could not save the keys. Try again.'; }
+      catch (err) { crash('hush keys', err); return hs.UNSAVED; }
     } else {
-      const bad = await new Promise(res => {
+      const bad = await new Promise(res => { // why it failed, or '': never PowerShell's own text, the secret was its input
         const p = require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
           "$id,$s = @($input); [Environment]::SetEnvironmentVariable('DISCORD_CLIENT_ID',$id,'User'); [Environment]::SetEnvironmentVariable('DISCORD_CLIENT_SECRET',$s,'User')"],
-          { windowsHide: true, timeout: 20e3 }, e => res(!!e));
+          { windowsHide: true, timeout: 20e3 }, e => res(!e ? '' : e.killed ? 'timed out' : `powershell ${e.code}`));
         p.stdin.end(`${id}\n${secret}\n`);
       });
-      if (bad) return 'Could not save the keys. Try again.';
+      if (bad) { crash('hush keys', bad); return hs.UNSAVED; }
     }
     process.env.DISCORD_CLIENT_ID = id; process.env.DISCORD_CLIENT_SECRET = secret;
     return '';
@@ -1051,7 +1057,8 @@ app.whenReady().then(() => {
     powerMonitor.on('resume', () => reload('resume'));
     powerMonitor.on('unlock-screen', () => reload('unlock'));
   }
-  const HUSH_SAYS = ['connected to Discord', 'muting Discord', 'Discord not running', 'paused', 'starting']; // else Hush's raw error text
+  const HUSH_SAYS = ['connected to Discord', 'muting Discord', 'Discord not running', 'paused', 'starting']; // else Hush's own error text, shown word for word
+  const hushBad = h => h.phase === 'failed' || (h.phase === 'running' && h.keys !== false && !!h.status && !HUSH_SAYS.includes(h.status)); // red; missing keys are setup
   // Hush's status in plain words: the tray row and the flyout tile
   const hushWord = () => {
     const h = hush.state();
@@ -1059,7 +1066,7 @@ app.whenReady().then(() => {
     if (h.phase === 'standalone') return 'taking over from the Hush app';
     if (h.phase === 'failed') return /Python/.test(h.note || '') ? 'needs Python 3' : h.version ? 'starting again' : 'could not be installed';
     if (h.keys === false) return 'needs Discord keys';
-    return HUSH_SAYS.includes(h.status) ? h.status : 'cannot reach Discord';
+    return h.status || 'starting';
   };
   // Hush (hush.js), in the tray's right-click menu while on: its live status with everything else inside
   const hushRows = () => {
@@ -1074,7 +1081,7 @@ app.whenReady().then(() => {
         { label: 'Quiet mute (no Discord sound)', type: 'checkbox', checked: !!h.quiet, click: () => hush.send(h.quiet ? 'quiet off' : 'quiet on') },
         { type: 'separator' },
         { label: `Check for updates (${h.version || '?'})`, click: () => hush.update(true) }];
-    return [{ label: `Hush: ${hushWord()}`, submenu: [...items, { type: 'separator' },
+    return [{ label: `Hush: ${hushWord()}`, bad: hushBad(h), submenu: [...items, { type: 'separator' },
       { label: 'Turn off Hush', click: () => applySetting('hush', false, { hush: false }) }] }];
   };
   let sentLink = null;
@@ -1107,6 +1114,8 @@ app.whenReady().then(() => {
   // can't swap (run from Downloads, or a folder it can't write) only points at the release.
   let ready = null, manual = false, told = '', checkUpdates = () => {}, install = () => {};
   const say = (message, detail = '') => popups.ask({ message, detail });
+  const updateFailed = e => popups.ask({ type: 'error', message: 'Update check failed',
+    detail: `Nothing was installed and I am still on ${app.getVersion()}.`, details: String(e.message || e).split('\n')[0] });
   // a failing updater must never stop the island: everything after this (tray menu, pipe) still runs
   if (app.isPackaged) try {
     const { autoUpdater } = require('electron-updater');
@@ -1137,7 +1146,7 @@ app.whenReady().then(() => {
         if (manual) say(`Downloading LOUPE ${i.version}`, 'LOUPE asks before it installs.');
         mac.prepare(i.version, { dir: path.join(app.getPath('userData'), 'update') })
           .then(staged => { install = () => { mac.install(staged, macApp); app.quit(); }; autoUpdater.emit('update-downloaded', i); })
-          .catch(e => { autoUpdater.logger.warn(`update ${i.version}: ${e.message}, not installing`); if (manual) say('Update check failed', e.message); })
+          .catch(e => { autoUpdater.logger.warn(`update ${i.version}: ${e.message}, not installing`); if (manual) updateFailed(e); })
           .finally(() => { staging = false; });
         return;
       }
@@ -1163,7 +1172,7 @@ app.whenReady().then(() => {
         buttons: ['Restart to update', 'Later'], defaultId: 0, cancelId: 1, quiet: !manual,
       }).then(({ response }) => response === 0 && install());
     });
-    autoUpdater.on('error', e => { endProg(); if (manual) say('Update check failed', String(e.message || e).split('\n')[0]); manual = false; });
+    autoUpdater.on('error', e => { endProg(); if (manual) updateFailed(e); manual = false; });
     checkUpdates = m => { manual = m; autoUpdater.checkForUpdates().catch(() => {}); };
     checkUpdates(false);
     setInterval(() => checkUpdates(false), 4 * 3600e3);
@@ -1237,7 +1246,7 @@ app.whenReady().then(() => {
   // the tray flyout (flyout.html, approved mock: mock/tray): a 340 px panel above the tray icon (under it on the Mac),
   // made on the first left click and kept hidden after, shown on top and hidden when it loses focus
   const FLY_W = 340, STEP = { need: 'needs you', think: 'thinking', done: 'done', ready: 'ready', err: 'stopped' };
-  const FIX = { none: 'Link Claude', broken: 'Repair link', node: 'Get Node.js' };
+  const FIX = { none: 'Link Claude', broken: 'Repair link', node: 'Get Node.js', pipe: 'Try again' };
   let flyH = 0, flyPending = false;
   const flyState = () => {
     const L = linkState(), bad = BAD.includes(L.state);
@@ -1245,11 +1254,11 @@ app.whenReady().then(() => {
       name: s.title || [s.name, s.wt].filter(Boolean).join(' › '),
       step: s.state === 'work' ? (s.line && s.line.row) || 'working' : STEP[s.state] || s.state }));
     // the mark: the most urgent session, as on the island; a bad link reads like a needs-you
-    const dot = ['need', 'work', 'think'].find(st => rows.some(r => r.state === st)) || (bad ? 'need' : 'idle');
+    const dot = ['need', 'work', 'think'].find(st => rows.some(r => r.state === st)) || (bad ? (L.state === 'none' ? 'need' : 'err') : 'idle');
     return { dot, rows, version: app.getVersion(), ready, mac: MAC,
-      link: { bad, line: bad ? `${linkLine(L.state)} · ${FIX[L.state]}` : linkLine(L.state) },
+      link: { bad, failed: bad && L.state !== 'none', line: bad ? `${linkLine(L.state)} · ${FIX[L.state]}` : linkLine(L.state) },
       cfg: { answerQuestions: !!cfg.answerQuestions, answerOnIsland: !!cfg.answerOnIsland, sound: !!cfg.sound, hush: !!cfg.hush, where: whereNow() }, notch: !!notchNow,
-      hush: hush ? (cfg.hush ? hushWord() : 'off') : null };
+      hush: hush ? (cfg.hush ? hushWord() : 'off') : null, hushBad: !!hush && !!cfg.hush && hushBad(hush.state()) };
   };
   sendFly = () => { if (flyWin && !flyWin.isDestroyed() && flyWin.isVisible()) flyWin.webContents.send('fly', flyState()); };
   const placeFly = () => {

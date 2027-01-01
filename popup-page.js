@@ -7,7 +7,7 @@
   const mb = n => `${(n / 1048576).toFixed(1)}`;
 
   function card(S) {
-    const c = el('div', 'card'), hd = el('div', 'hd'), t = el('div', 't');
+    const c = el('div', S.dot === 'bad' ? 'card bad' : 'card'), hd = el('div', 'hd'), t = el('div', 't');
     c.setAttribute('role', 'alertdialog'); c.setAttribute('aria-label', S.message);
     t.append(el('b', '', S.message));
     if (S.detail) t.append(el('span', '', S.detail));
@@ -16,6 +16,7 @@
     hd.append(el('i', `dot ${S.dot}`), t, x);
     c.append(hd);
     if (S.box) c.append(el('div', S.mono ? 'box mono' : 'box', S.box));
+    if (S.details) { const d = el('details', 'det'); d.append(el('summary', '', 'Details'), el('pre', '', S.details)); c.append(d); }
     if (S.progress) {
       const bar = el('div', 'bar'), fill = el('i'), meta = el('div', 'meta'), got = el('span', '', 'starting'), pc = el('span', '', '0%');
       bar.append(fill); meta.append(got, pc); c.append(bar, meta);
@@ -47,6 +48,7 @@
         if (r.check !== null) b.setAttribute('aria-checked', r.check);
         if (r.check) ck.append(svg(CK));
         b.append(ck, el('span', 'l', r.label));
+        if (r.bad) { b.classList.add('bad'); b.title = r.label; } // an error in its own words can run past the row
         b.disabled = r.off;
         if (r.sub) {
           const s = svg(CH); s.classList.add('ch'); b.append(s);

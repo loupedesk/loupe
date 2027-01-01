@@ -33,7 +33,7 @@ LOUPE ${version}. Settings folder: ${dir}. Log: ${dir}/loupe.log (last 40 lines 
 Hush comes from github.com/loupedesk/hush releases, checked against its .sig before it is kept. Whisper is whisper.cpp in the folder picked in Settings.
 
 Find the cause and fix it on this machine. Ask me before you install, download or delete anything. Don't change LOUPE's own files in its install folder.
-When it's fixed, tell me to press Retry on the ${A} tile in LOUPE Settings.
+When it's fixed, tell me to turn ${A} off and on in LOUPE Settings.
 
 --- loupe.log, last 40 lines ---
 ${log}`;
@@ -87,6 +87,8 @@ function launchArgs({ platform = process.platform, claudePath, promptFile, chrom
     : { cmd: 'cmd.exe', args: ['/c', 'start', '', ...shell] };
 }
 
+const UNSAVED = 'I could not save the keys. Hush needs both, so try again.';
+
 // Clipboard watcher. read() gives the clipboard text, save(id, secret) resolves '' or an error line, emit(event) tells the UI.
 // Text on the clipboard at start is ignored, and a repeat of the same text is not seen (polling cannot tell). The id and the
 // secret may come in either order; the secret lives only in this closure and is dropped on stop.
@@ -104,7 +106,7 @@ function watcher({ read, save, emit, onSaved = () => {}, clear = () => {}, ms = 
     if (!id || !secret) return;
     busy = true;
     const [i, s] = [id, secret];
-    let why; try { why = await save(i, s); } catch { why = 'Could not save the keys. Try again.'; }
+    let why; try { why = await save(i, s); } catch { why = UNSAVED; }
     busy = false;
     if (!timer) return; // stopped while saving
     if (why) { id = secret = ''; return emit({ step: 'error', text: why }); }
@@ -122,4 +124,4 @@ function watcher({ read, save, emit, onSaved = () => {}, clear = () => {}, ms = 
   return { start, stop, active: () => !!timer, tick };
 }
 
-module.exports = { classify, prompts, tail, findClaude, launchArgs, watcher };
+module.exports = { classify, prompts, tail, findClaude, launchArgs, UNSAVED, watcher };

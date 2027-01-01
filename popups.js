@@ -31,18 +31,19 @@ function anchor(w, h) {
 const below = () => anchor(0, 0).below;
 
 // dialog.showMessageBox options -> what popup.html draws. Buttons keep their indexes; the page shows the main one last.
-// Dot: error red, cyan when there is a main action to take, else grey. box: the tile under the text (mono for code).
+// Dot: error red (the headline and main button too), cyan when there is a main action to take, else grey. box: the tile
+// under the text (mono for code). details: raw output, folded under a Details toggle.
 function cardSpec(o) {
   const buttons = o.buttons && o.buttons.length ? o.buttons.map(String) : ['OK'];
   const main = buttons.length > 1 ? (o.defaultId ?? 0) : -1;
   const cancelId = o.cancelId ?? (buttons.length > 1 ? buttons.length - 1 : 0);
-  return { kind: 'card', message: String(o.message || ''), detail: String(o.detail || ''), box: String(o.box || ''), mono: !!o.mono,
+  return { kind: 'card', message: String(o.message || ''), detail: String(o.detail || ''), box: String(o.box || ''), mono: !!o.mono, details: String(o.details || ''),
     dot: o.type === 'error' ? 'bad' : main >= 0 ? 'need' : '', buttons, main, cancelId, progress: !!o.progress, quiet: !!o.quiet };
 }
 // Menu template (Electron's shape: label, type, checked, enabled, submenu, click) -> plain rows; clicks stay here.
 const menuRows = t => t.map(i => (i.type === 'separator' ? { sep: true }
   : { label: String(i.label), check: i.type === 'checkbox' ? !!i.checked : null, off: i.enabled === false, accent: !!i.accent,
-    sub: i.submenu ? menuRows(i.submenu) : null }));
+    sub: i.submenu ? menuRows(i.submenu) : null, ...(i.bad && { bad: true }) }));
 
 function make(kind, w, spec, done) {
   const win = new BrowserWindow({ width: w, height: 120, show: false, frame: false, transparent: true, resizable: false, movable: false,

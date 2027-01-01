@@ -6,7 +6,7 @@
 <style>
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; } }
   :root {
-    --tile: #151517; --line: #26262a; --fg: #ececec; --dim: #a6a6ac; --faint: #939399; --accent: #5fc3d3; --base: #101114; --danger: #9a4a4a; --danger-hover: #ad5656; --mono: "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace; --sans: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    --tile: #151517; --line: #26262a; --fg: #ececec; --dim: #a6a6ac; --faint: #939399; --accent: #5fc3d3; --base: #101114; --danger: #9a4a4a; --danger-hover: #ad5656; --red: #e8736b; --mono: "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace; --sans: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   }
   * { box-sizing: border-box; margin: 0; }
   html, body { background: transparent; overflow: hidden; user-select: none; }
@@ -100,6 +100,7 @@
   canvas { display: block; }
   .verb { font: 12px var(--mono); color: var(--fg); max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .verb.need { color: var(--accent); }
+  .verb.bad, .proj + .verb.bad, .notch .mini .verb.bad, .sum b.bad, .lnk.bad .q { color: var(--red); } /* something failed */
   /* dictation: the pill becomes verb, a live level strip, a timer and the style the front app picked */
   .dwave, .dtm, .dtag { display: none; }
   .island.dict .proj, .island.dict .chip { display: none; }
@@ -111,7 +112,7 @@
   .proj { font: 600 12px var(--mono); color: var(--fg); max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .proj:empty { display: none; }
   .proj + .verb { color: var(--dim); }
-  .proj + .verb.need { color: var(--accent); }
+  .proj + .verb.need:not(.bad) { color: var(--accent); }
   /* two columns of projects: status dot and name, steps, what it's doing underneath */
   .sess { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2px; align-content: start; }
   .r { display: grid; grid-template-columns: 6px minmax(0, 1fr); column-gap: 9px; row-gap: 1px; align-items: center; min-width: 0; padding: 6px 8px; border-radius: 9px; }
@@ -229,7 +230,7 @@
   .notch .mini .proj { font: 600 13px system-ui, -apple-system, sans-serif; color: #fff; max-width: 112px; }
   .notch .mini .verb { align-self: center; justify-self: start; padding: 0 0 0 10px; max-width: 110px;
     font: 13px system-ui, -apple-system, sans-serif; color: rgba(255,255,255,.82); }
-  .notch .mini .verb.need { color: var(--accent); }
+  .notch .mini .verb.need:not(.bad) { color: var(--accent); }
   /* an app's menus reach the left ear (Xcode): orb and project slide right through the notch and sit before the
      verb, shortened to fit before the menu bar icons; back when the menus are short again (renderer.js ears) */
   .notch .mini { position: relative; }
@@ -317,7 +318,9 @@
   .s .why { font: 11px var(--mono); color: var(--faint); white-space: nowrap; }
   .sline { display: flex; align-items: center; gap: 6px; padding: 0 2px 0 8px; min-height: 34px; }
   .sline .sum { flex: 1; min-width: 0; font: 11px var(--mono); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sline .sum b { color: var(--fg); font-weight: 500; }
+  .sline .sum b { font-weight: 500; }
+  .sline .sum b:not(.bad) { color: var(--fg); }
+  .sline .sum:has(.bad) { white-space: normal; overflow-wrap: anywhere; }
   .btn.sm { padding: 0 12px; height: 26px; }
   .btn.kill { color: #fff; background: var(--danger); }
   .btn.kill:hover { background: var(--danger-hover); }
@@ -333,6 +336,11 @@
   .upd .q, .lnk .q { padding: 2px 6px 4px; }
   .upd p, .lnk p { font-size: 12.5px; color: var(--dim); padding: 0 6px 6px; line-height: 1.45; }
   .upd .btns, .lnk .btns { padding: 4px 2px 2px; }
+  .det { margin: 0 6px 4px; }
+  .det summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 7px; min-height: 28px; font-size: 12px; color: var(--dim); }
+  .det summary::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .15s ease-out; }
+  .det[open] summary::before { transform: rotate(45deg); }
+  .det pre { margin: 4px 0 2px; padding: 9px 11px; border-radius: 8px; background: rgba(0,0,0,.25); color: var(--dim); font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 190px; overflow: auto; user-select: text; }
 </style>
 </head>
 <body>

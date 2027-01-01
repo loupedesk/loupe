@@ -9,6 +9,7 @@ test('card: main button, cancel, dot', () => {
   const say = cardSpec({ message: 'Up to date', detail: '' });
   assert.deepStrictEqual([say.buttons, say.main, say.cancelId, say.dot], [['OK'], -1, 0, '']);
   assert.strictEqual(cardSpec({ type: 'error', message: 'Fix failed' }).dot, 'bad');
+  assert.strictEqual(cardSpec({ type: 'error', message: 'Update check failed', details: 'net::ERR' }).details, 'net::ERR');
   // no ids given: first is main, last cancels, as the native box does with cancelId unset and noLink
   const out = cardSpec({ message: 'out', buttons: ['Download', 'Later'] });
   assert.deepStrictEqual([out.main, out.cancelId], [0, 1]);
@@ -27,4 +28,5 @@ test('menu: rows keep shape, clicks stay out', () => {
   assert.strictEqual(rows[1].sub[2].off, true);
   assert.strictEqual(rows[2].accent, true);
   assert.ok(!JSON.stringify(rows).includes('click'));
+  assert.strictEqual(menuRows([{ label: 'Hush: Not authenticated', bad: true }])[0].bad, true);
 });
