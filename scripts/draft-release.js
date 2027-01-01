@@ -20,8 +20,13 @@ module.exports = { decide };
 if (require.main === module) {
   const gh = args => execFileSync('gh', args, { encoding: 'utf8' });
   try {
-    const step = decide(JSON.parse(gh(['api', `repos/${REPO}/releases?per_page=100`])), version);
-    if (step === 'create') gh(['api', '-X', 'POST', `repos/${REPO}/releases`, '-f', `tag_name=v${version}`, '-f', `name=${version}`, '-F', 'draft=true']);
-    console.log(`${step === 'create' ? 'created' : 'reusing'} draft v${version}`);
+    const releases = JSON.parse(gh(['api', `repos/${REPO}/releases?per_page=100`]));
+    const step = decide(releases, version);
+    // the release records the commit it was built from, and its tag is made there (push first)
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: __dirname, encoding: 'utf8' }).trim();
+    const at = ['-f', `target_commitish=${sha}`];
+    if (step === 'create') gh(['api', '-X', 'POST', `repos/${REPO}/releases`, '-f', `tag_name=v${version}`, '-f', `name=${version}`, '-F', 'draft=true', ...at]);
+    else gh(['api', '-X', 'PATCH', `repos/${REPO}/releases/${releases.find(r => r.tag_name === `v${version}` || r.tag_name === version).id}`, ...at]);
+    console.log(`${step === 'create' ? 'created' : 'reusing'} draft v${version} at ${sha}`);
   } catch (e) { console.error(e.message); process.exit(1); }
 }

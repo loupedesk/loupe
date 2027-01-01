@@ -12,7 +12,7 @@
     "dist": "electron-builder --win nsis",
     "dist:mac": "sh mac/build.sh && electron-builder --mac",
     "build:hush": "node scripts/build-hush.js",
-    "release": "node scripts/draft-release.js && node scripts/build-hush.js && electron-builder --win nsis --publish always && node scripts/check-pack.js && node scripts/sign-release.js --upload && node scripts/publish-release.js && node scripts/sign-release.js --mac",
+    "release": "node scripts/gate.js && node scripts/draft-release.js && node scripts/build-hush.js && electron-builder --win nsis --publish always && node scripts/check-pack.js && node scripts/sign-release.js --upload && node scripts/publish-release.js && node scripts/sign-release.js --mac",
     "test": "node --test && node sessions.js && node hooks.js"
   },
   "build": {
