@@ -86,13 +86,36 @@ function grants(ev) {
   });
 }
 
+// a question in two parts: the sentence that asks, and why it asks. Claude often puts the reason in the question itself;
+// else the note it wrote just before (only for a lone question). Anything unclear stays whole, and nothing is dropped.
+const tidy = t => t.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^\s*(#+|[-*]|\d+\.)\s+/gm, '').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
+function explain(question, note = '') {
+  const t = String(question || '').trim(), part = t.split(/(?<=[.?!]["”')\]]?)\s+(?=["“'(#@]?[A-Z0-9])/), asks = part.filter(p => /\?["”')\]]?$/.test(p));
+  if (part.length > 1 && asks.length === 1 && asks[0].split(/\s+/).length >= 3) return { q: asks[0], why: part.filter(p => p !== asks[0]).join(' ') };
+  return { q: t, why: tidy(note).slice(0, 1200) };
+}
+// what Claude wrote last in this turn, from the end of a transcript ('' when it asked without a word)
+function lastNote(tail) {
+  for (const l of tail.split('\n').reverse()) {
+    let e; try { e = JSON.parse(l); } catch { continue; }
+    if (e.isSidechain || !e.message) continue;
+    const c = e.message.content, text = typeof c === 'string' ? c : Array.isArray(c) ? c.filter(x => x && x.type === 'text').map(x => x.text).join('\n') : '';
+    if (e.type === 'user' && !e.isMeta) return ''; // a tool ran since: the note was about that, not the question
+    if (e.type === 'assistant' && text.trim()) return text;
+  }
+  return '';
+}
+
 // what the island asks: a permission card or a question card. No req: the hook didn't wait, so it's answered in
 // the thread and the card only mirrors it. at keys the card's × for that one ask.
 const MAX_SHOW = 100e3; // characters; a bigger request can't be read here, so it is cut and answered in the thread
 function ask(ev) {
   const req = ev.orb_wait ? ev.orb_req : undefined; // main sets orb_req on a held hook only; a sender's own could name another prompt
   if (ev.tool_name === 'AskUserQuestion') {
-    return { kind: 'question', req, at: ev.orb_ts, questions: (ev.tool_input || {}).questions || [] };
+    const questions = [(ev.tool_input || {}).questions || []].flat().filter(Boolean);
+    // both: the thread shows it too (task board on), so LOUPE never hands it back. qid: its name on the board
+    return { kind: 'question', req, at: ev.orb_ts, questions, both: !!(req && ev.orb_both), qid: req && ev.orb_both ? ev.orb_qid : undefined,
+      parts: questions.map(q => explain(q.question, questions.length === 1 ? ev.orb_note : '')) };
   }
   const f = fields(ev), g = grants(ev), long = [...f, ...g].reduce((n, r) => n + r[0].length + r[1].length, 0) > MAX_SHOW;
   return {
@@ -101,7 +124,15 @@ function ask(ev) {
   };
 }
 // a card you can answer stays until it is settled: a second held prompt from the same session goes to the thread (main.js push)
-const take = (s, ev) => { s.state = 'need'; if (!(s.ask && s.ask.req && ev.orb_wait)) s.ask = ask(ev); };
+const take = (s, ev) => {
+  s.state = 'need';
+  if (s.ask && s.ask.req && (ev.orb_wait || s.ask.both)) return;
+  const old = s.ask; s.ask = ask(ev);
+  // PreToolUse, then PermissionRequest: one question, so the card on screen keeps its place
+  if (old && old.kind === 'question' && s.ask.kind === 'question' && JSON.stringify(old.questions) === JSON.stringify(s.ask.questions)) s.ask.at = old.at;
+};
+// a question both sides can answer stays open while other tools of its session (a helper, a parallel call) come and go
+const open = (s, ev) => !!(s.ask && s.ask.both && s.ask.req && ev.tool_name !== 'AskUserQuestion');
 
 function apply(map, ev) {
   const id = ev.session_id;
@@ -130,6 +161,7 @@ function apply(map, ev) {
       break;
     case 'PreToolUse':
       if (ev.tool_name === 'AskUserQuestion') { take(s, ev); break; } // shown, answered in the thread
+      if (open(s, ev)) break;
       if (s.ask && !s.ask.req) s.ask = null; // the next tool started, so the mirrored prompt was answered in the thread
       s.state = 'work';
       s.step = STEP[ev.tool_name] || null;
@@ -146,6 +178,7 @@ function apply(map, ev) {
       break;
     case 'PostToolUse':
     case 'PostToolUseFailure':
+      if (open(s, ev)) break;
       if (s.state === 'need') s.state = 'work';
       s.ask = null;
       break;
@@ -173,6 +206,9 @@ function settle(map, req) {
 // hook output for an answer from the island. null = no decision, Claude Code asks in the app. Fails closed: only an
 // explicit Allow or Always allows; anything else (a bug, a stray value) goes back to the thread (SEC-5).
 function reply(ev, choice) {
+  const picked = choice && typeof choice === 'object' && !Array.isArray(choice) && Object.values(choice).every(v => typeof v === 'string');
+  if (ev.hook_event_name === 'PermissionRequest' && ev.tool_name === 'AskUserQuestion') // a question takes an answer, never a bare Allow
+    return picked ? { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow', updatedInput: { ...ev.tool_input, answers: choice } } } } : null;
   if (ev.hook_event_name === 'PermissionRequest') {
     const decision =
       choice === 'deny' ? { behavior: 'deny', message: 'Denied from LOUPE' } :
@@ -181,7 +217,7 @@ function reply(ev, choice) {
     return decision && { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } };
   }
   // AskUserQuestion: choice = { "question text": "label" or "a, b" }
-  if (!choice || typeof choice !== 'object' || Array.isArray(choice) || !Object.values(choice).every(v => typeof v === 'string')) return null;
+  if (!picked) return null;
   return {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
@@ -217,7 +253,7 @@ function lastTitle(read, size, from = -1) {
   return found ? JSON.parse(`"${found[1]}"`) : null;
 }
 
-module.exports = { apply, view, settle, reply, lastTitle, line, cut };
+module.exports = { apply, view, settle, reply, explain, lastNote, lastTitle, line, cut };
 
 if (require.main === module) {
   const assert = require('assert');

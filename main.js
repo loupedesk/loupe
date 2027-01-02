@@ -4,7 +4,7 @@ const net = require('net');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { apply, view, settle, reply, lastTitle } = require('./sessions');
+const { apply, view, settle, reply, lastNote, lastTitle } = require('./sessions');
 const hooks = require('./hooks');
 const pipe = require('./pipe');
 const store = require('./store');
@@ -100,6 +100,7 @@ function push() {
   for (const [req, p] of pending) if (!shown.has(req)) { pending.delete(req); p.sock.end('null\n'); }
   for (const s of sessions.values()) if (s.ask && s.ask.req && !pending.has(s.ask.req)) s.ask.req = undefined;
   if (claudeFront !== sentFront) { sentFront = claudeFront; win.webContents.send('front', claudeFront); }
+  boardKick();
   const list = view(sessions), json = JSON.stringify(list), now = Date.now();
   if (json === sentState && now - sentAt < 30e3) return;
   sentState = json; sentAt = now;
@@ -174,6 +175,8 @@ function setFront(on) {
 // every held prompt back to Claude Code, which then asks in the thread. The card stays, mirrored.
 function release() {
   for (const [req, p] of pending) {
+    if (p.choice) { deliver(req); continue; } // answered, in its Undo seconds: it goes now
+    if (p.both) continue; // the thread shows it already
     pending.delete(req);
     p.sock.end('null\n'); // no decision: Claude Code asks in the thread
     for (const s of sessions.values()) if (s.ask && s.ask.req === req) s.ask.req = undefined; // keep the card, mirrored
@@ -183,6 +186,62 @@ function release() {
 
 // why hooks can't reach LOUPE (the pipe won't open), or '': shown on the island like a bad Claude link
 let pipeBad = '';
+// An answer to a question waits UNDO_MS, so Undo is real: Claude has not heard it yet. Permissions go at once.
+const UNDO_MS = 5000, BOOT = require('crypto').randomBytes(4).toString('hex');
+function deliver(req, choice) {
+  const p = pending.get(req);
+  if (!p) return;
+  pending.delete(req); clearTimeout(p.timer);
+  if (process.env.LOUPE_SNAP) console.log('answer', new Date().toISOString(), p.ev.tool_name, JSON.stringify(choice || p.choice));
+  p.sock.end(JSON.stringify(reply(p.ev, choice || p.choice)) + '\n');
+  settle(sessions, req);
+  push();
+}
+const askOf = req => { for (const s of sessions.values()) if (s.ask && s.ask.req === req) return s.ask; };
+function hold(req, choice) {
+  const p = pending.get(req), a = askOf(req);
+  if (!p || !a || p.choice) return;
+  // a question the board already answered keeps that answer: the first one wins
+  choice = { ...choice }; a.questions.forEach((q, i) => { if (i in p.got) choice[q.question] = p.got[i]; });
+  p.choice = choice; a.sent = Object.values(choice).join(' | ').replace(/ ?\(Recommended\)/gi, '');
+  p.timer = setTimeout(deliver, UNDO_MS, req);
+  push();
+}
+function undo(req) {
+  const p = pending.get(req), a = askOf(req);
+  if (!p || !p.choice) return;
+  clearTimeout(p.timer); p.choice = null; if (a) a.sent = undefined;
+  push();
+}
+// the end of the transcript, for the note Claude wrote before it asked
+function noteOf(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const size = fs.fstatSync(fd).size, n = Math.min(size, 256 << 10), b = Buffer.alloc(n);
+    fs.readSync(fd, b, 0, n, size - n);
+    return lastNote(b.toString('utf8'));
+  } catch { return ''; } finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+// the optional task board (board.js): set once config is read
+let boardKick = () => {}, boardOn = () => false;
+const HOUR_MS = 3590e3; // the hooks' timeout in settings.json is 3600 s (hooks.js)
+function startBoard(url, on) {
+  const board = require('./board'), from = require('crypto').createHash('sha256').update(os.hostname()).digest('hex').slice(0, 12);
+  if (!(url = board.address(url))) return crash('board', new Error('"board" in config.json is not an http address, so it is off'));
+  const list = () => [...sessions.values()].filter(s => s.ask && s.ask.qid && !s.ask.sent).flatMap(s =>
+    board.rows(s.ask, { who: s.title || s.name, project: s.name, got: (pending.get(s.ask.req) || {}).got }));
+  const answer = (id, text) => {
+    const [, req, i] = id.match(/-(\d+)-(\d+)$/) || [], p = pending.get(req);
+    if (!p || !p.both || p.choice) return;
+    p.got[i] = text;
+    const q = p.ev.tool_input.questions.filter(Boolean);
+    if (q.every((_, n) => n in p.got)) deliver(req, Object.fromEntries(q.map((x, n) => [x.question, p.got[n]])));
+  };
+  boardOn = on;
+  boardKick = board.link({ url, from, list, answer, log: crash });
+}
+
 function listen() {
   const server = net.createServer(sock => {
     pipe.lines(sock, line => {
@@ -191,14 +250,24 @@ function listen() {
       if (ev.session_id === TEST) { if (!linkProof) return; linkProof(); }
       // away, or Claude in front: straight to the thread, mirrored
       // LOUPE_HOLD=1 (dev): hold anyway, to test the card while Claude is in front
-      if (ev.orb_wait && !process.env.LOUPE_HOLD && (away() || claudeFront)) { ev.orb_wait = false; sock.end('null\n'); }
+      const asks = ev.tool_name === 'AskUserQuestion';
+      ev.orb_both = asks && ev.hook_event_name === 'PermissionRequest' && !!ev.orb_wait && boardOn(); // never the sender's own word
+      if (asks && ev.transcript_path) ev.orb_note = noteOf(ev.transcript_path); else delete ev.orb_note;
+      if (ev.orb_wait && !ev.orb_both && !process.env.LOUPE_HOLD && (away() || claudeFront)) { ev.orb_wait = false; sock.end('null\n'); }
       if (ev.orb_wait) {
         const req = ev.orb_req = String(++seq);
-        pending.set(req, { sock, ev });
+        ev.orb_qid = `${BOOT}-${req}`;
+        const since = Date.now();
+        pending.set(req, { sock, ev, both: ev.orb_both, got: {} });
         if (process.env.LOUPE_SNAP) console.log('wait', new Date().toISOString(), ev.hook_event_name, ev.tool_name, ev.orb_entry);
         // closed without our answer: decided in the app, timed out, or session stopped
         sock.on('close', () => {
-          if (!pending.delete(req)) return;
+          const p = pending.get(req);
+          if (!p) return;
+          pending.delete(req); clearTimeout(p.timer);
+          // the hook ran into its hour: the thread still asks, so the card stays and says to answer there
+          const a = askOf(req);
+          if (p.both && a && Date.now() - since > HOUR_MS) { a.req = a.sent = undefined; a.closed = true; return push(); }
           if (process.env.LOUPE_SNAP) console.log('closed unanswered', new Date().toISOString(), req);
           settle(sessions, req); push();
         });
@@ -550,14 +619,15 @@ app.whenReady().then(() => {
     setInterval(() => { try { const h = Number(fg()); if (h === lastFg) return; lastFg = h; setFront(/[\\/]claude\.exe$/i.test(exe())); } catch {} }, 1000);
   } catch (e) { console.log('foreground watch off', e.message); }
 
+  ipcMain.on('undo', (_, req) => undo(req));
+  app.on('before-quit', () => { for (const [req, p] of pending) if (p.choice) deliver(req); });
   ipcMain.on('answer', (_, { req, choice }) => {
     const p = pending.get(req);
     if (!p) return;
-    pending.delete(req);
-    if (process.env.LOUPE_SNAP) console.log('answer', new Date().toISOString(), p.ev.tool_name, JSON.stringify(choice));
-    p.sock.end(JSON.stringify(reply(p.ev, choice)) + '\n');
-    settle(sessions, req);
-    push();
+    if (p.choice) return deliver(req); // × after Submit: it was sent, so it goes now
+    if (choice && typeof choice === 'object') return hold(req, choice);
+    if (p.both) return; // closing the card leaves the question open in the thread and on the board
+    deliver(req, choice);
   });
 
   // Mac menu bar: a 16 pt template image (alpha only, macOS tints it); trayTemplate@2x.png loads with it
@@ -1363,6 +1433,7 @@ app.whenReady().then(() => {
   }));
   win.webContents.on('did-finish-load', () => procsTick(true));
 
+  if (cfg.board) startBoard(cfg.board, () => cfg.answerQuestions === true);
   listen();
   // Muse (the Instagram agent) writes its turns to a status file; muse.js shows them as sessions. cfg.muse: false turns it off.
   if (cfg.muse !== false) try {

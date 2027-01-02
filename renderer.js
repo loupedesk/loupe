@@ -242,17 +242,20 @@ function box(rows, cls, onEnd = () => {}) { // onEnd: the last line has been on 
 }
 
 function renderAsk(s, waiting) {
-  const key = s ? askKey(s) : null;
+  const key = s ? askKey(s) + (s.ask.sent ? ' sent' : s.ask.closed ? ' closed' : '') : null;
   if (key === shown) {
     const w = askEl.querySelector('.wait');
-    if (w) w.textContent = waiting > 0 ? `+${waiting} waiting` : '';
+    if (w) w.textContent = waiting > 0 ? `1 of ${waiting + 1}` : '';
     return;
   }
   shown = key; held = s ? askId(s) : null; swapAt = performance.now();
   window.loupe.focus(false); // a new card or none: give the keyboard back
   askEl.replaceChildren();
   if (!s) return;
-  const a = s.ask, send = choice => { shown = held = null; window.loupe.answer(a.req, choice); };
+  const a = s.ask, send = choice => {
+    if (typeof choice === 'string') shown = held = null; // a question keeps its card, for Undo
+    window.loupe.answer(a.req, choice);
+  };
 
   const who = el('div', 'who');
   who.append(el('b', '', s.name), ...(step(s) ? [el('span', 'st', step(s))] : []));
@@ -262,16 +265,16 @@ function renderAsk(s, waiting) {
     if (!ICON[a.tool]) t.append(a.tool);
     who.append(t);
   }
-  who.append(el('span', 'sp'), el('span', 'wait', waiting > 0 ? `+${waiting} waiting` : ''));
+  who.append(el('span', 'sp'), el('span', 'wait', waiting > 0 ? `1 of ${waiting + 1}` : ''));
   // In Claude: a labelled pill left of the answer buttons. Hands a held ask back to the thread, then opens the session.
   // Muse (muse.js) has no Claude thread to open: its cards are read-only, answered in the Muse app
-  const inApp = s.id.startsWith('muse:') ? el('span', 'mnote', 'Answer in the Muse app') : btn('', 'go', () => { if (a.req) send('app'); window.loupe.open(s.id); });
+  const inApp = s.id.startsWith('muse:') ? el('span', 'mnote', 'Answer in the Muse app') : btn('', 'go', () => { if (a.req && !a.both) send('app'); window.loupe.open(s.id); });
   if (inApp.tagName === 'BUTTON') inApp.innerHTML = '<svg class="i"><use href="#out"/></svg>In Claude';
   // ×: close the card here. A held ask goes back to Claude Code, which then asks in the thread
   const close = el('button', 'link');
   close.title = 'Dismiss';
   close.innerHTML = '<svg class="i" style="width:13px;height:13px"><use href="#x"/></svg>';
-  close.onclick = () => { dismissed.add(key); if (a.req) send('app'); shown = held = null; render(last); };
+  close.onclick = () => { dismissed.add(askKey(s)); if (a.req && !a.both) send('app'); shown = held = null; render(last); };
   who.append(close);
   askEl.append(who);
 
@@ -290,6 +293,13 @@ function renderAsk(s, waiting) {
     return;
   }
 
+  // answered: Undo for as long as main holds it
+  if (a.sent) {
+    const row = el('div', 'btns');
+    row.append(el('span', 'sp'), btn('Undo', '', () => window.loupe.undo(a.req)));
+    askEl.append(el('div', 'q sent', `Sent: ${a.sent}`), row);
+    return;
+  }
   // pick, then Submit at the bottom. Held: Submit answers here, and Other takes a typed answer.
   // Mirrored: only the thread can answer, so the button opens the session there.
   const OTHER = '\0other', picks = {}, typed = {};
@@ -306,8 +316,17 @@ function renderAsk(s, waiting) {
     if (other && label === OTHER) { window.loupe.focus(true); typed[q.question].focus(); }
     if (a.req) submit.disabled = !done();
   };
-  a.questions.forEach(q => {
-    askEl.append(el('div', 'q', q.question));
+  a.questions.forEach((q, n) => {
+    const { q: head, why } = a.parts[n];
+    askEl.append(el('div', 'q', head));
+    if (why || (q.options || []).some(o => o.description)) { // one line on why it asks; More shows the rest of it, and every option in full
+      const w = el('div', 'why'), t = el('span', '', why || ''), more = el('button', 'more1', 'More');
+      more.onclick = () => { more.textContent = w.classList.toggle('all') ? 'Less' : 'More'; row.classList.toggle('all', w.classList.contains('all')); };
+      w.append(t, more);
+      askEl.append(w);
+      // nothing cut off, here or in the options: no button (watches the options: a hidden why line never resizes)
+      queueMicrotask(() => new ResizeObserver(() => { if (!w.classList.contains('all')) more.hidden = ![t, ...row.querySelectorAll('.d')].some(x => x.scrollWidth > x.clientWidth); }).observe(row));
+    }
     const row = el('div', 'opts');
     const opt = (label, i, text, desc, rec) => {
       const b = el('button', 'opt');
