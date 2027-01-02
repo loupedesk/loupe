@@ -2,6 +2,13 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
+## Next
+
+- Question cards are shorter: the question, one line on why Claude asks, and one line per option. More shows the rest.
+- Undo for 5 seconds after you submit an answer to a question.
+- "1 of 3" when more than one prompt waits.
+- Optional: questions can also show on your own task board, so you can answer from another device. Off unless you set its address (README, "Task board").
+
 ## 0.3.37 (2027-01-01)
 
 - Errors now say what happened in red, with one next step.

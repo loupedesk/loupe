@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('loupe', {
   hover: on => ipcRenderer.send('hover', on),
   onLeave: cb => ipcRenderer.on('leave', () => cb()),
   answer: (req, choice) => ipcRenderer.send('answer', { req, choice }),
+  undo: req => ipcRenderer.send('undo', req), // within 5 s of Submit
   open: id => ipcRenderer.send('open', id),  onConfig: cb => ipcRenderer.on('config', (_, c) => cb(c)),
   focus: on => ipcRenderer.send('focus', on), // Other's text box: take the keyboard while typing
   drag: dx => ipcRenderer.send('drag', dx), // Windows: slide the island along the top edge

@@ -51,6 +51,7 @@
       "renderer.js",
       "sessions.js",
       "muse.js",
+      "board.js",
       "hooks.js",
       "uninstall.js",
       "relay.js",
