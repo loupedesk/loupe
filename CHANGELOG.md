@@ -2,7 +2,7 @@
 
 One entry per release, in plain words. The version comes from package.json only.
 
-## Next
+## 0.3.38 (2027-01-02)
 
 - Question cards are shorter: the question, one line on why Claude asks, and one line per option. More shows the rest.
 - Undo for 5 seconds after you submit an answer to a question.
